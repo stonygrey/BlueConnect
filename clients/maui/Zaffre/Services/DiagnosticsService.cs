@@ -34,13 +34,13 @@ public class DiagnosticsService : ObservableService<ConnectionTestState>, IDiagn
     private int _connectSamples;
 
     private readonly ILogger<DiagnosticsService> _logger;
-    private readonly INoiseCredentialService _pairing;
+    private readonly INoiseCredentialService _noiseCredentialService;
 
-    public DiagnosticsService(IScanner scanner, INoiseCredentialService pairing, IOptions<BlueConnectOptions> options, ILogger<DiagnosticsService> logger)
+    public DiagnosticsService(IScanner scanner, INoiseCredentialService noiseCredentialService, IOptions<BlueConnectOptions> options, ILogger<DiagnosticsService> logger)
         : base(new ConnectionTestState())
     {
         _scanner = scanner;
-        _pairing = pairing;
+        _noiseCredentialService = noiseCredentialService;
         _options = options.Value;
         _logger = logger;
     }
@@ -148,8 +148,10 @@ public class DiagnosticsService : ObservableService<ConnectionTestState>, IDiagn
         IVerdigrisPeripheral? verdigris = null;
         try
         {
-            // The loop's cycle command is Echo — high privilege.
-            var security = await _pairing.GetLinkSecurity(PairingRole.High, ct).ConfigureAwait(false);
+            // The loop's cycle command is Echo, which either tier may
+            // run, so the loop uses whichever pairing the app has.
+            var role = _noiseCredentialService.State.For(ad.Id, PairingRole.High).IsPaired ? PairingRole.High : PairingRole.Low;
+            var security = await _noiseCredentialService.GetLinkSecurity(ad.Id, role, ct).ConfigureAwait(false);
             verdigris = _scanner.CreateVerdigrisPeripheral(ad, _options, _logger, security);
 
             var stopwatch = Stopwatch.StartNew();

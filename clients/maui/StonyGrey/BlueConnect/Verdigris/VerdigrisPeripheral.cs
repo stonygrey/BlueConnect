@@ -20,10 +20,8 @@ namespace StonyGrey.BlueConnect.Verdigris;
 public class VerdigrisPeripheral : IVerdigrisPeripheral
 {
     /// <summary>
-    /// Cap on a reassembled GATT message (type byte + ciphertext). The value
-    /// is arbitrary and specific to this implementation; the cap is not
-    /// negotiated, so it must equal the firmware <c>SEG_MAX_MESSAGE</c> and
-    /// the two should be kept in sync. An encoded protobuf must leave room
+    /// Cap on a reassembled message. It is not negotiated, so it must equal the
+    /// firmware's <c>SEG_MAX_MESSAGE</c>. An encoded protobuf must leave room
     /// for the type byte and the AEAD tag.
     /// </summary>
     public const int MaxFrame = 2304;
@@ -120,10 +118,9 @@ public class VerdigrisPeripheral : IVerdigrisPeripheral
     }
 
     /// <summary>
-    /// Longer than the firmware's 30 s pairing window (<c>PAIR_WINDOW_SECONDS</c>
-    /// in link.c), which is an arbitrary implementation value. The two should
-    /// be kept in sync, so that the host is still waiting when the device
-    /// answers at the end of the window.
+    /// Longer than the firmware's 30 s pairing window
+    /// (<c>PAIR_WINDOW_SECONDS</c> in link.c), so that the host is still
+    /// waiting when the device answers at the end of the window.
     /// </summary>
     private static readonly TimeSpan PairTimeout = TimeSpan.FromSeconds(40);
 

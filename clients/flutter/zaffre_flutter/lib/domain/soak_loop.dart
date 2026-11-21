@@ -8,17 +8,20 @@ import 'package:blueconnect/blueconnect.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data/pairing_repository.dart';
+import '../data/selected_device.dart';
 
-/// The Loop tab: connect, echo, disconnect, over and over, with the
-/// high-tier pairing. Dart has no task cancellation, so [stop] raises a
-/// flag that the loop checks between steps and waits for the cycle in
-/// flight to end.
+/// The Loop tab: connect, echo, and disconnect, repeatedly, against the
+/// selected device. It uses the high-tier pairing, or the low-tier one when
+/// there is no high. Each cycle looks the device up again, so the loop
+/// continues across address changes. Dart has no task cancellation, so [stop]
+/// raises a flag that the loop checks between steps.
 final class SoakLoop extends ChangeNotifier {
-  SoakLoop(this._scanner, this._options, this._pairings);
+  SoakLoop(this._scanner, this._options, this._pairings, this._selected);
 
   final BleScanner _scanner;
   final BlueConnectOptions _options;
   final PairingRepository _pairings;
+  final SelectedDevice _selected;
   final _random = Random();
 
   bool isRunning = false;
@@ -35,7 +38,7 @@ final class SoakLoop extends ChangeNotifier {
   Future<void>? _run;
   Timer? _ticker;
 
-  Future<void> start(Advertisement device) async {
+  Future<void> start() async {
     await stop();
     tests = 0;
     connectionFailures = 0;
@@ -43,14 +46,14 @@ final class SoakLoop extends ChangeNotifier {
     minConnectMs = null;
     avgConnectMs = null;
     maxConnectMs = null;
-    deviceName = device.localName;
+    deviceName = _selected.name ?? '';
     started = DateTime.now();
     elapsed = Duration.zero;
     isRunning = true;
     _stopRequested = false;
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     notifyListeners();
-    _run = _loop(device);
+    _run = _loop();
   }
 
   Future<void> stop() async {
@@ -71,11 +74,13 @@ final class SoakLoop extends ChangeNotifier {
     }
   }
 
-  Future<void> _loop(Advertisement device) async {
+  Future<void> _loop() async {
     while (!_stopRequested) {
-      final security = _pairings.security(Tier.high);
       try {
-        final peripheral = _scanner.createPeripheral(device);
+        final paired = _selected.paired;
+        final tier = paired?.high == null && paired?.low != null ? Tier.low : Tier.high;
+        final security = await _pairings.security(_selected.id, tier);
+        final peripheral = _scanner.createPeripheral(await _selected.find());
         final verdigris = VerdigrisPeripheral(peripheral, _options, security);
         try {
           final stopwatch = Stopwatch()..start();

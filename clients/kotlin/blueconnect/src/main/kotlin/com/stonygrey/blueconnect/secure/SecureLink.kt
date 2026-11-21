@@ -12,24 +12,25 @@ import com.stonygrey.torann.TorannException
 import com.stonygrey.torann.Transport
 
 /**
- * Encrypted, mutually authenticated link over a peripheral, as initiator. An
- * initiator holding a pinned peer key opens with Noise IK; otherwise Noise XX
- * runs. After the handshake every message is AEAD-sealed as a `0x02` frame.
- * One coroutine at a time. This is the initiator half only; the responder
- * half is the firmware, and the tests use Torann's responder.
+ * Encrypted, mutually authenticated link over a peripheral, as initiator. With
+ * a pinned peer key it opens with Noise IK. Otherwise Noise XX runs. After the
+ * handshake every message is sealed as a `0x02` frame. The responder is the
+ * firmware, and the tests use Torann's responder. One coroutine at a time.
  */
 class SecureLink(peripheral: BlePeripheral, maxFrame: Int, private val security: LinkSecurity) {
     companion object {
         /** Bound into the handshake transcript. Framing is below this layer. */
         val PROLOGUE: ByteArray = "BlueConnectLink/1".toByteArray(Charsets.US_ASCII)
 
-        /** Messages 2 and 3 carry this single ignored byte instead of an empty payload: Android's native AES-GCM rejects zero-length inputs. */
-        val HANDSHAKE_PAYLOAD: ByteArray = byteArrayOf(0x5A)
+        /** The handshake payload, which is empty. */
+        val HANDSHAKE_PAYLOAD: ByteArray = ByteArray(0)
         const val HANDSHAKE_MESSAGE_1_LENGTH = LinkProtocol.KEY_LENGTH
-        const val HANDSHAKE_MESSAGE_2_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH + 1 + LinkProtocol.TAG_LENGTH
-        const val HANDSHAKE_MESSAGE_3_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH + 1 + LinkProtocol.TAG_LENGTH
-        const val IK_HANDSHAKE_MESSAGE_1_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH + 1 + LinkProtocol.TAG_LENGTH
-        const val IK_HANDSHAKE_MESSAGE_2_LENGTH = LinkProtocol.KEY_LENGTH + 1 + LinkProtocol.TAG_LENGTH
+        const val HANDSHAKE_MESSAGE_2_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH + LinkProtocol.TAG_LENGTH
+        const val HANDSHAKE_MESSAGE_3_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH + LinkProtocol.TAG_LENGTH
+        /** Message 3 when its payload is an endorsement. */
+        const val HANDSHAKE_MESSAGE_3_ENDORSED_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH + ClientEndorsement.BLOB_LENGTH + LinkProtocol.TAG_LENGTH
+        const val IK_HANDSHAKE_MESSAGE_1_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH + LinkProtocol.TAG_LENGTH
+        const val IK_HANDSHAKE_MESSAGE_2_LENGTH = LinkProtocol.KEY_LENGTH + LinkProtocol.TAG_LENGTH
     }
 
     private val segments = SegmentLink(peripheral, maxFrame)
@@ -74,7 +75,10 @@ class SecureLink(peripheral: BlePeripheral, maxFrame: Int, private val security:
                     val read2 = step { state.readMessage(message2) }
                     expectHandshakePayload(read2.payload)
                     verifyPeer(state.remoteStaticPublicKey)
-                    val message3 = step { state.writeMessage(HANDSHAKE_PAYLOAD) }
+                    // The endorsement goes in XX message 3 only. An IK
+                    // handshake has no message 3 and always sends the single byte.
+                    val payload3 = security.endorsement?.takeIf { ClientEndorsement.isBlob(it) } ?: HANDSHAKE_PAYLOAD
+                    val message3 = step { state.writeMessage(payload3) }
                     writeTyped(FrameType.HANDSHAKE, message3.message)
                     split = message3.transport
                 }

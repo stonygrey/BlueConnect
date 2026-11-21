@@ -6,12 +6,10 @@ using System.Buffers.Text;
 namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
-/// What a USB-provisioned Noise credential QR carries:
-/// <c>SGNK1:&lt;L|H&gt;:&lt;base64url blob&gt;[:&lt;NAME&gt;]</c>, where the blob is
-/// the app's X25519 private key (32) ‖ the device's X25519 public key (32).
-/// The prefix is the format version; parsers reject unknown prefixes. The
-/// QR IS the credential — it carries the slot's private key, so it grants
-/// access to whoever scans it.
+/// What a provisioning QR carries: <c>SGNK1:&lt;L|H&gt;:&lt;base64url
+/// blob&gt;[:&lt;NAME&gt;]</c>. The blob is the app's X25519 private key (32)
+/// followed by the device's X25519 public key (32). The QR is the credential:
+/// it holds the slot's private key, so whoever scans it has access.
 /// </summary>
 public sealed record NoiseQrPayload(
     Tier Tier, byte[] AppPrivateKey, byte[] DevicePublicKey, string? DeviceName)

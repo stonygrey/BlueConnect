@@ -4,20 +4,16 @@
 namespace Zaffre.Services;
 
 /// <summary>
-/// Pairing identity/pin persistence. iOS and Android use Keychain /
-/// EncryptedSharedPreferences. Mac Catalyst's iOS Keychain stack requires
-/// <c>keychain-access-groups</c> backed by a Mac Catalyst provisioning
-/// profile; without one launchd refuses the app (POSIX 163). Preferences
-/// is the local-dev stand-in until that profile exists.
+/// Stores identities and pins. iOS uses the Keychain and Android uses
+/// EncryptedSharedPreferences. Mac Catalyst uses Preferences, because the
+/// Keychain there needs a provisioning profile that a local build does not
+/// have.
 ///
-/// On iOS every item is stored "after first unlock, this device only".
-/// MAUI's default accessibility lets Keychain items travel in an encrypted
-/// backup or a phone-to-phone transfer, which would hand a paired identity
-/// (private key and pin) to a new phone without the pairing ceremony. Items
-/// written before this rule are re-saved with it the first time they are read.
-///
-/// The rule covers the Noise identities and pins, which the credential
-/// service stores through this class.
+/// On iOS every item is stored "after first unlock, this device only". The MAUI
+/// default lets Keychain items travel in a backup or a phone-to-phone transfer,
+/// which would give a paired identity to a new phone without the pairing
+/// ceremony. Items written before this rule are saved again with it when first
+/// read.
 /// </summary>
 internal static class PairingStore
 {

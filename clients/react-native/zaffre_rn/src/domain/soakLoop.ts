@@ -1,16 +1,18 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import { BleTransportError, VerdigrisPeripheral, bytesEqual, delay, type Advertisement, type BleScanner, type BlueConnectOptions } from '@stonygrey/blueconnect';
+import { BleTransportError, VerdigrisPeripheral, bytesEqual, delay, type BleScanner, type BlueConnectOptions } from '@stonygrey/blueconnect';
 
-import type { PairingRepository } from '../data/pairingRepository';
+import type { PairingRepository, Tier } from '../data/pairingRepository';
+import type { SelectedDevice } from '../data/selectedDevice';
 import { Observable } from '../state/observable';
 
 /**
- * The Loop tab: connect, echo, disconnect, over and over, with the
- * high-tier pairing. JavaScript has no task cancellation, so `stop` raises
- * a flag that the loop checks between steps and waits for the cycle in
- * flight to end.
+ * The Loop tab: connect, echo, and disconnect, repeatedly, against the selected
+ * device. It uses the high-tier pairing, or the low-tier one when there is no
+ * high. Each cycle looks the device up again, so the loop continues across
+ * address changes. JavaScript has no task cancellation, so `stop` raises a flag
+ * that the loop checks between steps.
  */
 export class SoakLoop extends Observable {
   isRunning = false;
@@ -30,12 +32,13 @@ export class SoakLoop extends Observable {
   constructor(
     private readonly scanner: BleScanner,
     private readonly options: BlueConnectOptions,
-    private readonly pairings: PairingRepository
+    private readonly pairings: PairingRepository,
+    private readonly selected: SelectedDevice
   ) {
     super();
   }
 
-  async start(device: Advertisement): Promise<void> {
+  async start(): Promise<void> {
     await this.stop();
     this.tests = 0;
     this.connectionFailures = 0;
@@ -43,14 +46,14 @@ export class SoakLoop extends Observable {
     this.minConnectMs = null;
     this.avgConnectMs = null;
     this.maxConnectMs = null;
-    this.deviceName = device.localName;
+    this.deviceName = this.selected.name ?? '';
     this.started = Date.now();
     this.elapsedMs = 0;
     this.isRunning = true;
     this.stopRequested = false;
     this.ticker = setInterval(() => this.tick(), 1_000);
     this.notify();
-    this.run = this.loop(device);
+    this.run = this.loop();
   }
 
   async stop(): Promise<void> {
@@ -72,11 +75,13 @@ export class SoakLoop extends Observable {
     }
   }
 
-  private async loop(device: Advertisement): Promise<void> {
+  private async loop(): Promise<void> {
     while (!this.stopRequested) {
-      const security = this.pairings.security('high');
       try {
-        const peripheral = this.scanner.createPeripheral(device);
+        const paired = this.selected.paired;
+        const tier: Tier = !paired?.high && paired?.low ? 'low' : 'high';
+        const security = this.pairings.security(this.selected.id, tier);
+        const peripheral = this.scanner.createPeripheral(await this.selected.find());
         const verdigris = new VerdigrisPeripheral(peripheral, this.options, security);
         try {
           const began = Date.now();

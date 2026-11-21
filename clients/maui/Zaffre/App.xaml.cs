@@ -20,9 +20,8 @@ public partial class App : Application
 	{
 		var mainPage = new MainPage();
 
-		// MetroLog's log viewer is pushed modally over the Blazor host page;
-		// shake the device to open it (where there is an accelerometer —
-		// Catalyst and Windows keep the page reachable but not the gesture).
+		// MetroLog's log viewer is pushed over the Blazor page. Shake
+		// the device to open it, where there is an accelerometer.
 		LogController.InitializeNavigation(
 			page => mainPage.Navigation.PushModalAsync(page),
 			() => mainPage.Navigation.PopModalAsync());

@@ -21,15 +21,25 @@
 #define LINK_KEY_LEN 32
 #define LINK_TAG_LEN 16
 
-/* Bits of the advertised manufacturer-data status byte (an unauthenticated
- * UX hint, twin of host BlueConnectConstants): bits 0-1 say which slots are
- * provisioned. The other bits are reserved and sent as zero.
+/* Bits of the advertised status byte, an unauthenticated hint: bits 0 and 1 say
+ * which slots are pinned. The other bits are sent as zero. Must match
+ * BlueConnectConstants on the host.
  */
 #define LINK_STATUS_LOW_SLOT 0x01
 #define LINK_STATUS_HIGH_SLOT 0x02
 
+/* One token per slot, low then high: a 4-byte nonce and the first 4 bytes of
+ * HMAC-SHA256(K, nonce). K is HKDF-SHA256 (no salt, info "BlueConnectAdv/1") of
+ * the X25519 shared secret between the device's static key and the slot's
+ * pinned client key. Only that client can compute it.
+ */
+#define LINK_ADV_TOKEN_NONCE_LEN 4
+#define LINK_ADV_TOKEN_TAG_LEN 4
+#define LINK_ADV_TOKEN_LEN (LINK_ADV_TOKEN_NONCE_LEN + LINK_ADV_TOKEN_TAG_LEN)
+#define LINK_ADV_TOKENS_LEN (2 * LINK_ADV_TOKEN_LEN)
+
 /* Capacity of the dispatcher's handshake reply buffer (a static buffer in
- * verdigris.c, not stack). Noise message 2 is 113 bytes.
+ * verdigris.c, not stack). XX message 2, the largest reply, is 96 bytes.
  */
 #define LINK_HS_OUT_CAP 512
 
@@ -37,9 +47,8 @@ enum link_privilege {
 	LINK_PRIV_NONE = 0,
 	LINK_PRIV_LOW = 1,
 	LINK_PRIV_HIGH = 2,
-	/* A session opened with the factory enrollment key. It is not a rank:
-	 * the dispatcher serves it exactly one command, Enroll, and never
-	 * compares it against the tiers.
+	/* A session opened with the enrollment key. It is served one command,
+	 * Enroll, and is never compared against the tiers.
 	 */
 	LINK_PRIV_ENROLL = 3,
 };
@@ -60,6 +69,11 @@ void link_app_init(void);
 
 void link_reset(void);
 
+/* Writes fresh tokens for both slots. An empty slot gets random bytes, so
+ * the layout does not depend on the pairing state.
+ */
+void link_adv_tokens(uint8_t out[LINK_ADV_TOKENS_LEN]);
+
 enum link_privilege link_privilege(void);
 
 /* Handles one handshake message (a LINK_TYPE_HANDSHAKE frame body) and
@@ -75,15 +89,13 @@ bool link_decrypt(const uint8_t *in, size_t in_len,
 
 enum link_pair_result link_pair(enum link_privilege privilege);
 
-/* Clears the caller's own slot. Returns false when the slot was provisioned
- * over USB (only USB possession clears it) or the session is the enrollment
- * session (the enrollment key is factory material, never cleared over BLE).
+/* Clears the caller's own slot. Returns false for a slot provisioned over USB
+ * and for an enrollment session.
  */
 bool link_unpair_slot(enum link_privilege privilege);
 
-/* Enrollment: a LINK_PRIV_ENROLL session pins `key` into the low slot,
- * replacing any earlier occupant (one enrolled client at a time). Returns
- * false when the session is not an enrollment session or the low slot is
+/* Pins `key` into the low slot from an enrollment session, replacing any
+ * occupant. Returns false for any other session, or when the low slot is
  * USB-provisioned.
  */
 bool link_enroll(const uint8_t key[32]);

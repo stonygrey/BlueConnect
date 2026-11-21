@@ -5,10 +5,9 @@ import 'dart:typed_data';
 
 import 'segment_header.dart';
 
-/// The device I/O log lines, in the exact format `lib/smalt` parses. Lines go
-/// through [sink], which defaults to `print` so that `flutter logs` and
-/// logcat carry them; the app may replace it. Android's logcat truncates a
-/// line near 4 KB, so the largest frames lose the tail of their hex there.
+/// The device I/O log lines, in the format `lib/smalt` parses. Lines go through
+/// [sink], which defaults to `print`. Android's logcat cuts a line near 4 KB,
+/// so the largest frames lose the end of their hex there.
 abstract final class IoLog {
   static const prefix = '_BLE_IO';
 

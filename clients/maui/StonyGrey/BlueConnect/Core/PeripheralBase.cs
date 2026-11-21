@@ -20,6 +20,7 @@ namespace StonyGrey.BlueConnect.Core;
 public abstract class PeripheralBase : IPeripheral
 {
     private readonly ScannerBase _scanner;
+    private readonly IAdvertisement _initial;
     private readonly PeripheralState _state = new();
     private readonly Subject<PeripheralState> _stateChanges = new();
     private readonly SemaphoreSlim _packetSignal = new(0);
@@ -30,7 +31,7 @@ public abstract class PeripheralBase : IPeripheral
     protected PeripheralBase(ScannerBase scanner, IAdvertisement advertisement, BlueConnectOptions options)
     {
         _scanner = scanner;
-        Advertisement = advertisement;
+        _initial = advertisement;
         Options = options;
         Logger = scanner.Logger;
     }
@@ -42,7 +43,12 @@ public abstract class PeripheralBase : IPeripheral
 
     protected bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
-    public IAdvertisement Advertisement { get; }
+    /// <summary>
+    /// The device's latest advertisement, which holds the address to connect
+    /// to. Falls back to the advertisement this peripheral was created from
+    /// once the scanner has dropped the device.
+    /// </summary>
+    public IAdvertisement Advertisement => _scanner.Current(_initial.Id) ?? _initial;
 
     public TimeSpan IdleTime => DateTimeOffset.Now - _lastActivity;
 
@@ -55,14 +61,19 @@ public abstract class PeripheralBase : IPeripheral
     /// <summary>Pause between connect attempts.</summary>
     public static readonly TimeSpan ConnectRetryDelay = TimeSpan.FromSeconds(1);
 
+    /// <summary>How recent the device's last advertisement must be for a connect to start at once.</summary>
+    private static readonly TimeSpan HeardWithin = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long a connect waits for the device to advertise when its last advertisement is older.</summary>
+    private static readonly TimeSpan WaitToBeHeard = TimeSpan.FromSeconds(3);
+
     /// <summary>
-    /// Connects, retrying failed attempts for
-    /// <see cref="BlueConnectOptions.ConnectRetryTimeoutSeconds"/> (0: until
-    /// <paramref name="cancellationToken"/> is cancelled). Each attempt is
-    /// bounded by <see cref="BlueConnectOptions.ConnectTimeoutSeconds"/> and
-    /// never runs past the retry window. Cancellation and disposal end the
-    /// retries at once; any other failure is retried and, once the window is
-    /// spent, reported as a <see cref="TimeoutException"/> wrapping the last one.
+    /// Connects, retrying failed attempts for <see
+    /// cref="BlueConnectOptions.ConnectRetryTimeoutSeconds"/>. Each attempt is
+    /// bounded by <see cref="BlueConnectOptions.ConnectTimeoutSeconds"/>.
+    /// Cancellation and disposal end the retries at once. When the window is
+    /// spent, the last failure is reported inside a <see
+    /// cref="TimeoutException"/>.
     /// </summary>
     public async Task Connect(CancellationToken cancellationToken = default)
     {
@@ -114,12 +125,23 @@ public abstract class PeripheralBase : IPeripheral
     /// is never expired.
     /// </summary>
     private bool IsPresent
-        => _scanner.LastSeen(Advertisement.Id) is { } seen
+        => _scanner.LastSeen(_initial.Id) is { } seen
             && DateTimeOffset.Now - seen <= TimeSpan.FromSeconds(BlueConnectConstants.ScannerExpirationSeconds);
 
     /// <summary>One bounded attempt: platform connect, then the connected state.</summary>
     private async Task ConnectOnce(TimeSpan attemptTimeout, CancellationToken cancellationToken)
     {
+        // The device changes address from time to time and does not advertise
+        // while connected, so an old advertisement may hold an address it has
+        // left. The attempt waits a moment to hear the device again, then goes
+        // ahead with the address it has.
+        if (_scanner.IsScanning)
+        {
+            await _scanner
+                .SeenSince(_initial.Id, DateTimeOffset.Now - HeardWithin, WaitToBeHeard, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(attemptTimeout);
 
@@ -308,8 +330,7 @@ public abstract class PeripheralBase : IPeripheral
     /// <summary>Queues an inbound notification payload for <see cref="Read"/>.</summary>
     protected void EnqueueReceived(byte[] payload)
     {
-        // A native notification can race disposal; drop it rather than touch
-        // disposed state.
+        // A native notification can arrive during disposal. Drop it.
         if (IsDisposed)
         {
             return;

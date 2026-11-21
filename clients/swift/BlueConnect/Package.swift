@@ -4,12 +4,9 @@
 
 import PackageDescription
 
-// The Swift client library for Verdigris devices. `BlueConnect` holds the
-// protocol code (segments, frames, the Noise link, Verdigris commands) and
-// depends on nothing platform-specific, so its tests run under `swift test`
-// on macOS. `BlueConnectCoreBluetooth` is the iOS and Mac Catalyst backend.
-// Torann is pinned to a tag of https://github.com/stonygrey/torann, so
-// building this package needs no sibling checkout.
+// The Swift client library. `BlueConnect` holds the protocol code and has no
+// platform dependency, so `swift test` runs on macOS.
+// `BlueConnectCoreBluetooth` is the iOS and Mac Catalyst backend.
 let package = Package(
     name: "BlueConnect",
     platforms: [.iOS("26.0"), .macOS("26.0")],

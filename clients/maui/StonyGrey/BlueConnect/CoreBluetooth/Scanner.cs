@@ -76,6 +76,14 @@ public class Scanner : ScannerBase
     protected override void OnExpired(IAdvertisement advertisement)
         => _nativePeripherals.TryRemove(advertisement.Id, out _);
 
+    /// <summary>
+    /// The native peripheral the device was last discovered as. A recognized
+    /// device is a new <see cref="CBPeripheral"/> after each address change,
+    /// so a connect asks for it each time.
+    /// </summary>
+    internal CBPeripheral? Native(string id)
+        => _nativePeripherals.TryGetValue(id, out var native) ? native : null;
+
     protected override void ReleaseCore()
     {
         _startRequested = false;
@@ -123,16 +131,20 @@ public class Scanner : ScannerBase
 
     private void OnDiscovered(CBPeripheral peripheral, NSDictionary advertisementData, NSNumber rssi)
     {
-        var id = peripheral.Identifier.AsString();
+        var platformId = peripheral.Identifier.AsString();
         var localName = advertisementData[CBAdvertisement.DataLocalNameKey] as NSString;
-        var name = localName?.ToString() ?? peripheral.Name ?? "(unnamed)";
+        // The name comes from the advertisement only. peripheral.Name is
+        // CoreBluetooth's cached copy of the GAP name, and it would go on
+        // showing a name after the device had left pairing mode.
+        var name = BlueConnectConstants.DisplayName(localName?.ToString());
         var isConnectable = (advertisementData[CBAdvertisement.IsConnectable] as NSNumber)?.BoolValue ?? false;
         var dbm = rssi.Int32Value;
         var now = DateTimeOffset.Now;
 
-        // The Stony Grey manufacturer data (company id + status byte); only a
-        // packet that carries it updates the flag — others keep the last value.
-        bool? secured = null;
+        // The manufacturer data holds the company id, the status byte, and
+        // the identity tokens. A packet without it leaves the last values
+        // in place.
+        AdvertisedState? state = null;
         if (advertisementData[CBAdvertisement.DataManufacturerDataKey] is NSData manufacturerData &&
             manufacturerData.Length >= 3)
         {
@@ -140,22 +152,30 @@ public class Scanner : ScannerBase
             if (bytes[0] == (Options.ManufacturerCompanyId & 0xFF) &&
                 bytes[1] == (Options.ManufacturerCompanyId >> 8))
             {
-                secured = (bytes[2] & BlueConnectConstants.SecuredStatusMask) != 0;
+                state = AdvertisedState.Parse(bytes.AsSpan(2));
             }
         }
 
+        var id = Identify(platformId, state);
         _nativePeripherals[id] = peripheral;
 
         var advertisement = TryGetCached(id, out var previous)
-            ? new Advertisement(id, name, isConnectable, secured ?? previous.IsSecured, MergeRssi(previous.Rssi, dbm), now)
-            : new Advertisement(id, name, isConnectable, secured ?? false, new Rssi(dbm, dbm, dbm), now);
+            ? new Advertisement(
+                id, platformId, name, isConnectable, state?.IsSecured ?? previous.IsSecured,
+                state?.IdentityTokens ?? previous.IdentityTokens, MergeRssi(previous.Rssi, dbm), now)
+            : new Advertisement(
+                id, platformId, name, isConnectable, state?.IsSecured ?? false, state?.IdentityTokens ?? default,
+                new Rssi(dbm, dbm, dbm), now);
 
         Upsert(advertisement);
     }
 
+    // The central reports a peripheral by the platform's identifier, and a
+    // connection is registered under the device's id. Identify maps one to
+    // the other.
     internal void OnConnected(CBPeripheral peripheral)
     {
-        if (TryGetConnection(peripheral.Identifier.AsString(), out var p) && p is Peripheral target)
+        if (TryGetConnection(Identify(peripheral.Identifier.AsString(), null), out var p) && p is Peripheral target)
         {
             target.OnConnected();
         }
@@ -163,7 +183,7 @@ public class Scanner : ScannerBase
 
     internal void OnConnectFailed(CBPeripheral peripheral, NSError? error)
     {
-        if (TryGetConnection(peripheral.Identifier.AsString(), out var p) && p is Peripheral target)
+        if (TryGetConnection(Identify(peripheral.Identifier.AsString(), null), out var p) && p is Peripheral target)
         {
             target.OnConnectFailed(error);
         }
@@ -171,7 +191,7 @@ public class Scanner : ScannerBase
 
     internal void OnDisconnected(CBPeripheral peripheral, NSError? error)
     {
-        if (TryGetConnection(peripheral.Identifier.AsString(), out var p) && p is Peripheral target)
+        if (TryGetConnection(Identify(peripheral.Identifier.AsString(), null), out var p) && p is Peripheral target)
         {
             target.OnDisconnected(error);
         }

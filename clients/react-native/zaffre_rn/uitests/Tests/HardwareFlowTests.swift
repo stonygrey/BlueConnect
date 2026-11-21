@@ -4,14 +4,17 @@
 import Foundation
 import XCTest
 
-/// Drives the React Native app against the Verdigris DK over the real
-/// radio: pair both tiers, run the High and Low commands, soak three loop
-/// cycles, and unpair. It launches the installed app by bundle identifier,
-/// so the app must be on the phone before the test runs, and it needs the
-/// board advertising, the Bluetooth permission already granted, and a loop
-/// on the host running `lib/device confirm` for the pairing steps (see
-/// `confirmOnBoard`). The React Native `testID` props are the accessibility
-/// identifiers.
+/// Drives the React Native app against a Verdigris board over the radio: select
+/// the board, pair both tiers, run the High and Low commands, run three loop
+/// cycles, and unpair. The serial number write changes the board's address, so
+/// the later steps pass only if the scanner kept the board under one id.
+///
+/// It needs the board advertising, the Bluetooth permissions granted, and
+/// `lib/device confirm` running in a loop to stand in for the button (see
+/// `documents/clients.md`).
+///
+/// The test launches the installed app by bundle identifier, so the app must be
+/// on the phone first. The `testID` props are the accessibility identifiers.
 final class HardwareFlowTests: XCTestCase {
     static let bundleIdentifier = "com.stonygrey.zaffre.react"
 
@@ -23,21 +26,33 @@ final class HardwareFlowTests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: Self.bundleIdentifier)
         app.launch()
 
-        // Scan: the board is the only Verdigris device in range.
-        let row = element(app, "device-row")
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "no Verdigris device found")
-        press(app, row)
-
-        // Pair High, then Low, confirming each over USB. A tier the app still
-        // holds from earlier use is unpaired first.
-        openTab(app, "noise")
-        for tier in ["high", "low"] {
-            let unpair = element(app, "unpair-\(tier)")
-            if unpair.waitForExistence(timeout: 3) {
-                waitUntilEnabled(unpair)
-                press(app, unpair)
-                XCTAssertTrue(waitFor(element(app, "status-\(tier)"), toContain: "Not paired", timeout: 45), "\(tier) did not unpair first")
+        // Other boards may be in range, so the board under test is the row
+        // marked as paired with this app, or else the row that advertises a
+        // serial number.
+        openTab(app, "devices")
+        let paired = deviceRow(app, labelled: ".*paired: .*")
+        if paired.waitForExistence(timeout: 15) {
+            press(app, paired)
+            // Selecting a row opens the Noise tab. The tiers the app holds
+            // from earlier use are unpaired. The board then advertises its
+            // serial number from a new address, and the scanner lists it
+            // under the platform's id.
+            for tier in ["high", "low"] {
+                let unpair = element(app, "unpair-\(tier)")
+                if unpair.waitForExistence(timeout: 3) {
+                    waitUntilEnabled(unpair)
+                    press(app, unpair)
+                    XCTAssertTrue(waitFor(element(app, "status-\(tier)"), toContain: "Not paired", timeout: 45), "\(tier) did not unpair first")
+                }
             }
+            openTab(app, "devices")
+        }
+        let named = deviceRow(app, labelled: ".*Verdigris [0-9]+.*")
+        XCTAssertTrue(named.waitForExistence(timeout: 60), "no unpaired Verdigris device found")
+        press(app, named)
+
+        // Pair High, then Low, confirming each over USB.
+        for tier in ["high", "low"] {
             let pair = element(app, "pair-\(tier)")
             XCTAssertTrue(pair.waitForExistence(timeout: 10))
             waitUntilEnabled(pair)
@@ -47,25 +62,27 @@ final class HardwareFlowTests: XCTestCase {
             XCTAssertTrue(waitFor(status, toContain: "Sessions are encrypted", timeout: 45), "\(tier) did not pair: \(status.label)")
         }
 
-        // High: serial read, LED read and toggle, echo.
+        // High: serial read and write, echo.
         openTab(app, "high")
         tapAndExpectToast(app, "serial-read-high", containing: "Advertising as", timeout: 45)
         tapAndExpectToast(app, "serial-write-high", containing: "Now advertising as", timeout: 45)
-        let led = element(app, "led-high")
-        waitUntilEnabled(led)
-        press(app, led)
-        let ledLabel = element(app, "led-label-high")
-        XCTAssertTrue(waitFor(ledLabel, toContain: "Tap to switch", timeout: 45), "LED state not read")
-        let before = ledLabel.label
-        waitUntilEnabled(led)
-        press(app, led)
-        XCTAssertTrue(waitForChange(ledLabel, from: before, timeout: 45), "LED did not toggle")
+        // The LED card is switched off in the app, so the LED read and toggle
+        // steps are switched off here.
+        // let led = element(app, "led-high")
+        // waitUntilEnabled(led)
+        // press(app, led)
+        // let ledLabel = element(app, "led-label-high")
+        // XCTAssertTrue(waitFor(ledLabel, toContain: "Tap to switch", timeout: 45), "LED state not read")
+        // let before = ledLabel.label
+        // waitUntilEnabled(led)
+        // press(app, led)
+        // XCTAssertTrue(waitForChange(ledLabel, from: before, timeout: 45), "LED did not toggle")
         tapAndExpectToast(app, "echo-write-high", containing: "Hello, Verdigris!", timeout: 45)
 
-        // Low: reads work, echo is refused by the device.
+        // Low: echo works, and the device refuses to read the serial number.
         openTab(app, "low")
-        tapAndExpectToast(app, "serial-read-low", containing: "Advertising as", timeout: 45)
-        tapAndExpectToast(app, "echo-write-low", containing: "PERMISSION_DENIED", timeout: 45)
+        tapAndExpectToast(app, "echo-write-low", containing: "Hello, Verdigris!", timeout: 45)
+        tapAndExpectToast(app, "serial-read-low", containing: "PERMISSION_DENIED", timeout: 45)
 
         // Loop: three cycles with no failures.
         openTab(app, "loop")
@@ -92,6 +109,13 @@ final class HardwareFlowTests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// The first row of the device list whose label matches `pattern`. A
+    /// row's label is its name, its id, and the tiers the app is paired in.
+    private func deviceRow(_ app: XCUIApplication, labelled pattern: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'device-row' AND label MATCHES %@", pattern)).firstMatch
+    }
 
     private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
@@ -157,10 +181,8 @@ final class HardwareFlowTests: XCTestCase {
         return condition()
     }
 
-    /// The matching button press is simulated over USB by whoever runs the
-    /// test: `lib/device confirm` must run while the pairing window is armed.
-    /// The test runner on the phone cannot start a process on the host, so
-    /// the host loops the confirm (see `documents/clients.md`).
+    /// The button press is simulated over USB: `lib/device confirm` must run in
+    /// a loop on the host while the test runs (see `documents/clients.md`).
     private func confirmOnBoard() {
         RunLoop.current.run(until: Date().addingTimeInterval(1))
     }

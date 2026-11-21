@@ -11,13 +11,13 @@ import '../abstractions/ble_scanner.dart';
 import '../abstractions/blueconnect_options.dart';
 import '../abstractions/exceptions.dart';
 import '../core/advertisement_registry.dart';
+import '../secure/advertising_identity.dart';
 import 'universal_ble_peripheral.dart';
 
-/// The scanner over the universal_ble plugin: a scan filtered on the
-/// Verdigris service UUID, merged into the shared registry. universal_ble
-/// strips the company id from manufacturer data on every platform, so the
-/// first payload byte is the status byte, as on Android. The plugin does not
-/// expose the connectable flag, so every device is reported as connectable.
+/// The scanner over the universal_ble plugin, filtered on the Verdigris service
+/// UUID. universal_ble strips the company id from manufacturer data, so the
+/// first payload byte is the status byte. The plugin does not expose the
+/// connectable flag, so every device is reported as connectable.
 final class BackendScanner implements BleScanner {
   BackendScanner({this.options = const BlueConnectOptions()});
 
@@ -36,7 +36,19 @@ final class BackendScanner implements BleScanner {
   Stream<ScanEvent> get events => _registry.events;
 
   @override
+  List<IdentityKey> get identityKeys => _registry.identityKeys;
+
+  @override
+  set identityKeys(List<IdentityKey> value) => _registry.identityKeys = value;
+
+  @override
   DateTime? lastSeen(String id) => _registry.lastSeen(id);
+
+  @override
+  Advertisement? current(String id) => _registry.current(id);
+
+  @override
+  Future<bool> seenSince(String id, DateTime since, Duration timeout) => _registry.seenSince(id, since, timeout);
 
   @override
   Future<void> start() async {
@@ -60,7 +72,7 @@ final class BackendScanner implements BleScanner {
 
   @override
   BlePeripheral createPeripheral(Advertisement advertisement) {
-    final cached = _registry.cached(advertisement.id);
+    final cached = _registry.current(advertisement.id);
     if (cached == null) {
       throw StateError("'${advertisement.localName}' (${advertisement.id}) is no longer in the scan cache.");
     }
@@ -73,19 +85,25 @@ final class BackendScanner implements BleScanner {
   void unregister(String id) => _registry.unregister(id);
 
   void _handle(BleDevice device) {
-    final name = (device.name ?? '').isNotEmpty ? device.name! : (_registry.cached(device.deviceId)?.localName ?? '(unnamed)');
-    bool? secured;
+    // The name comes from this packet only. A paired device stops advertising
+    // its serial number when it leaves pairing mode, and the row must then
+    // stop showing it.
+    final name = BlueConnectConstants.displayName(device.name);
+    // A packet without the manufacturer data leaves the last status and
+    // tokens in place.
+    AdvertisedState? state;
     for (final data in device.manufacturerDataList) {
-      if (data.companyId == options.manufacturerCompanyId && data.payload.isNotEmpty) {
-        final status = data.payload[0];
-        secured = status & BlueConnectConstants.securedStatusMask != 0;
+      if (data.companyId == options.manufacturerCompanyId) {
+        state = AdvertisedState.parse(data.payload) ?? state;
       }
     }
+    final id = _registry.identify(device.deviceId, state);
     _registry.observe(
-      id: device.deviceId,
+      id: id,
+      platformId: device.deviceId,
       localName: name,
       isConnectable: true,
-      secured: secured,
+      state: state,
       dbm: device.rssi ?? 0,
     );
   }

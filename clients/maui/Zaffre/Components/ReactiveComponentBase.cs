@@ -9,22 +9,17 @@ using Microsoft.Extensions.Logging;
 namespace Zaffre.Components;
 
 /// <summary>
-/// Base for ALL Zaffre Razor components. Two jobs:
+/// Base for every Zaffre Razor component. It does two things.
 ///
-/// 1. Reactive rendering: bridges a ReactiveUI view model to Blazor — any VM
-///    property change re-renders the component on the renderer's sync context.
-///    Components inject exactly one VM and contain markup + bindings only.
+/// It re-renders the component when a property of its ReactiveUI view model
+/// changes. A component injects one view model and holds markup and bindings
+/// only.
 ///
-/// 2. Navigation-scoped cancellation (à la meziantou.net "canceling background
-///    tasks when a user navigates away from a Blazor component"): the lazily
-///    created <see cref="CancellationToken"/> is cancelled when the component is
-///    disposed, i.e. when the user navigates away. Pass it to every async call
-///    started from the component so abandoned work stops immediately. It also
-///    feeds the service layer's short-term token tier.
+/// It provides a <see cref="CancellationToken"/> that is cancelled when the
+/// component is disposed, which is when the user navigates away. Pass it to
+/// every async call the component starts.
 ///
-/// Disposal follows the DisposeAsyncCore pattern: Blazor prefers
-/// IAsyncDisposable when both are present; subclasses override
-/// <see cref="DisposeAsyncCore"/> and call base.
+/// Subclasses override <see cref="DisposeAsyncCore"/> and call base.
 /// </summary>
 public abstract class ReactiveComponentBase<TViewModel> : ComponentBase, IAsyncDisposable
     where TViewModel : class, INotifyPropertyChanged

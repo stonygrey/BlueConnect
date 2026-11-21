@@ -25,6 +25,8 @@ LOG_MODULE_REGISTER(pairing_ui);
 
 static int64_t button_down_at;
 static bool chord_armed;
+/* The low button went down with no pairing window armed. */
+static bool lo_down_idle;
 
 static void pair_led(int led, bool on)
 {
@@ -45,9 +47,8 @@ static void unpair_led_off(struct k_timer *timer)
 
 static K_TIMER_DEFINE(unpair_led_timer, unpair_led_off, NULL);
 
-/* The wipe indication: LEDs 2 and 3 (dk indices 3/4) flash together three times so a factory
- * wipe is unmistakable (LED1/LED2 belong to the app state and the
- * connection; they stay out of it).
+/* The wipe signal: LEDs 2 and 3 (dk indices 3 and 4) flash together three
+ * times.
  */
 #define SALUTE_TOGGLES 6
 #define SALUTE_STEP_MS 150
@@ -104,10 +105,9 @@ void pairing_ui_unpair_ack(void)
 	k_timer_start(&unpair_led_timer, K_MSEC(500), K_NO_WAIT);
 }
 
-/* Factory wipe: pins, locks, and the device identity all fall; a fresh
- * identity is generated immediately so the link keeps working. Every
- * printed QR is invalidated and every pinned phone fails its pin check; that is the
- * point of the gesture.
+/* Factory wipe: clears the pins, the locks, and the device identity, and
+ * generates a new identity at once. Every printed QR and every phone's pin is
+ * then void.
  */
 static void factory_wipe(void)
 {
@@ -130,10 +130,10 @@ static void button_changed(uint32_t button_state, uint32_t has_changed)
 	enum link_privilege needed = link_armed();
 	uint32_t chord = PAIR_BTN_LO_MSK | PAIR_BTN_HI_MSK;
 
-	/* Buttons 2+3 (dk indices 3/4) held together (no window armed) = factory wipe, triggered
-	 * automatically at the 5 s mark while still held — the LED flashes starting
-	 * are the cue to let go; no counting. Releasing early cancels. The
-	 * chord claims both buttons and ignores their release.
+	/* Buttons 2 and 3 (dk indices 3 and 4) held together for 5 s, with no
+	 * window armed, trigger the factory wipe while still held. The LED
+	 * flashes are the cue to let go. Releasing early cancels. The chord
+	 * takes both buttons and ignores their release.
 	 */
 	if ((button_state & chord) == chord) {
 		if (needed == LINK_PRIV_NONE && !chord_armed) {
@@ -141,6 +141,7 @@ static void button_changed(uint32_t button_state, uint32_t has_changed)
 			k_work_schedule(&wipe_work, K_MSEC(WIPE_HOLD_MS));
 		}
 		button_down_at = 0;
+		lo_down_idle = false;
 		return;
 	}
 	if (chord_armed) {
@@ -149,9 +150,25 @@ static void button_changed(uint32_t button_state, uint32_t has_changed)
 		return; /* ignore the chord's release */
 	}
 
+	/* A pairing button does one of two things. While a Pair request is
+	 * waiting, the press answers it. Otherwise a short press starts pairing
+	 * mode and confirms the request when it comes. Pairing mode starts on
+	 * the release, because holding the same buttons means unpair or wipe.
+	 */
 	if (has_changed & PAIR_BTN_LO_MSK) {
 		if (button_state & PAIR_BTN_LO_MSK) {
-			link_confirm(LINK_PRIV_LOW);
+			if (needed != LINK_PRIV_NONE) {
+				lo_down_idle = false;
+				link_confirm(LINK_PRIV_LOW);
+			} else {
+				lo_down_idle = true;
+			}
+		} else if (lo_down_idle) {
+			lo_down_idle = false;
+			if (needed == LINK_PRIV_NONE) {
+				link_confirm_early(LINK_PRIV_LOW);
+				verdigris_set_pairing_mode(true);
+			}
 		}
 	}
 
@@ -172,6 +189,10 @@ static void button_changed(uint32_t button_state, uint32_t has_changed)
 			pairing_ui_unpair_ack();
 			button_down_at = 0;
 		} else {
+			if (needed == LINK_PRIV_NONE && button_down_at) {
+				link_confirm_early(LINK_PRIV_HIGH);
+				verdigris_set_pairing_mode(true);
+			}
 			button_down_at = 0;
 		}
 	}
@@ -214,7 +235,8 @@ static int cmd_vg_info(const struct shell *sh, size_t argc, char **argv)
 	const uint8_t *hi = link_pin(LINK_PRIV_HIGH);
 	const uint8_t *en = link_pin(LINK_PRIV_ENROLL);
 
-	shell_print(sh, "name: %s", bt_get_name());
+	shell_print(sh, "serial: %04u", verdigris_serial_number_get());
+	shell_print(sh, "pairing mode: %s", verdigris_pairing_mode() ? "on" : "off");
 	shell_print(sh, "identity: %s", link_has_identity() ? "present" : "missing");
 	if (pub) {
 		hex_line(sh, "pub: ", pub, LINK_KEY_LEN);
@@ -453,6 +475,39 @@ static int cmd_vg_ca_root(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static int cmd_vg_pairmode(const struct shell *sh, size_t argc, char **argv)
+{
+	bool on = !(argc == 2 && strcmp(argv[1], "off") == 0);
+
+	verdigris_set_pairing_mode(on);
+	shell_print(sh, "pairing mode %s", verdigris_pairing_mode() ? "on" : "off");
+	return 0;
+}
+
+/* What a short press of a pairing button does, for a bench with no hand
+ * on the board.
+ */
+static int cmd_vg_press(const struct shell *sh, size_t argc, char **argv)
+{
+	bool high = argc == 2 && strcmp(argv[1], "high") == 0;
+
+	if (argc != 2 || (!high && strcmp(argv[1], "low") != 0)) {
+		shell_error(sh, "usage: vg press low|high");
+		return -EINVAL;
+	}
+
+	if (link_armed() != LINK_PRIV_NONE) {
+		link_confirm(high ? LINK_PRIV_HIGH : LINK_PRIV_LOW);
+		shell_print(sh, "answered the waiting pairing");
+		return 0;
+	}
+
+	link_confirm_early(high ? LINK_PRIV_HIGH : LINK_PRIV_LOW);
+	verdigris_set_pairing_mode(true);
+	shell_print(sh, "pairing mode on; the next %s pairing is confirmed", high ? "high" : "low");
+	return 0;
+}
+
 static int cmd_vg_wipe(const struct shell *sh, size_t argc, char **argv)
 {
 	ARG_UNUSED(argc);
@@ -473,6 +528,10 @@ SHELL_STATIC_SUBCMD_SET_CREATE(vg_cmds,
 	SHELL_CMD(clear, NULL, "Clear pin slot(s) and locks: vg clear [lo|hi|en|all]", cmd_vg_clear),
 	SHELL_CMD(ca-root, NULL, "Show/set endorsement CA root: vg ca-root [<hex32>|clear]",
 		  cmd_vg_ca_root),
+	SHELL_CMD(press, NULL, "Short press of Button 2 (low) or 3 (high): vg press low|high",
+		  cmd_vg_press),
+	SHELL_CMD(pairmode, NULL, "Advertise the serial number for 60 s "
+		  "(same as a short press of Button 2 or 3): vg pairmode [off]", cmd_vg_pairmode),
 	SHELL_CMD(wipe, NULL, "Factory wipe of the stored keys "
 		  "(same as holding Buttons 2+3 for 5 s)", cmd_vg_wipe),
 	SHELL_SUBCMD_SET_END);

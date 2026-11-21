@@ -2,21 +2,13 @@
 
 @page "/test"
 @inherits ReactiveComponentBase<TestViewModel>
-@inject NavigationManager Navigation
 
 <MudStack Spacing="4">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" OnClick="@(() => Navigation.NavigateTo("/"))" />
-        <MudText Typo="Typo.h5">@ViewModel!.DeviceName</MudText>
-        @if (ViewModel!.State.IsRunning)
-        {
-            <MudChip T="string" Size="Size.Small" Color="Color.Success">running</MudChip>
-        }
-    </MudStack>
+    <DeviceHeader />
 
     <TestNav />
 
-    <MudStack Row="true" Spacing="2">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
         <MudButton Variant="Variant.Filled"
                    Color="Color.Success"
                    StartIcon="@Icons.Material.Filled.PlayArrow"
@@ -34,7 +26,7 @@
     </MudStack>
 
     <MudText Typo="Typo.caption">
-        The loop echoes each cycle, which requires the high-privilege pairing.
+        Connect, issue command, disconnect, wait random interval, repeat...
     </MudText>
 
     <MudSimpleTable Dense="true" Hover="true">

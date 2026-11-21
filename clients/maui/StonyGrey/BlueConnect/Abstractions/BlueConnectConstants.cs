@@ -8,7 +8,7 @@ public static class BlueConnectConstants
     public const int ScannerExpirationSeconds = 60;
 
     /// <summary>
-    /// The Verdigris GATT service (Stony Grey vendor UUID family), advertised
+    /// The Verdigris GATT service (vendor UUID family), advertised
     /// by the Verdigris firmware in its scan response.
     /// </summary>
     public const string VerdigrisServiceUuid = "2B200001-465F-4625-94D8-37EC5C99BFB3";
@@ -36,4 +36,33 @@ public static class BlueConnectConstants
     /// of the status byte are reserved; the firmware sends them as zero.
     /// </summary>
     public const byte SecuredStatusMask = LowPrivilegePairedFlag | HighPrivilegePairedFlag;
+
+    /// <summary>
+    /// Format version of the manufacturer data, the byte after the status
+    /// byte. Version 1 is followed by two identity tokens, low slot then high.
+    /// </summary>
+    public const byte AdvertisementFormatVersion = 0x01;
+
+    /// <summary>Length of one identity token: a nonce followed by a truncated MAC.</summary>
+    public const int IdentityTokenLength = IdentityTokenNonceLength + IdentityTokenTagLength;
+
+    public const int IdentityTokenNonceLength = 4;
+
+    public const int IdentityTokenTagLength = 4;
+
+    /// <summary>
+    /// Shown for a device that advertises no name. The firmware advertises
+    /// its serial number only while it is in pairing mode.
+    /// </summary>
+    public const string AnonymousDeviceName = "Verdigris";
+
+    /// <summary>
+    /// The name shown for a device: "Verdigris NNNN" when it advertises its
+    /// serial number NNNN as its local name, "Verdigris" when it advertises
+    /// none. The firmware sends only the digits, to save advertising bytes.
+    /// </summary>
+    public static string DisplayName(string? advertisedName)
+        => string.IsNullOrEmpty(advertisedName) ? AnonymousDeviceName
+            : advertisedName.StartsWith(AnonymousDeviceName, StringComparison.Ordinal) ? advertisedName
+            : $"{AnonymousDeviceName} {advertisedName}";
 }

@@ -12,10 +12,8 @@ public inline fun enrollRequest(block: verdigris.EnrollRequestKt.Dsl.() -> kotli
   verdigris.EnrollRequestKt.Dsl._create(verdigris.Verdigris.EnrollRequest.newBuilder()).apply { block() }._build()
 /**
  * ```
- * Enrollment (only inside a session opened with the device's factory
- * enrollment key, which may send nothing else): pins the caller-supplied
- * client public key into the low-privilege slot, replacing any earlier
- * occupant, so exactly one enrolled client holds that slot at a time.
+ * Enrollment, inside a session opened with the device's enrollment key. Pins
+ * the given client public key into the low slot, replacing any occupant.
  * ```
  *
  * Protobuf type `verdigris.EnrollRequest`

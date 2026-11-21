@@ -15,14 +15,12 @@ using StonyGrey.BlueConnect.Core;
 namespace StonyGrey.BlueConnect.Droid;
 
 /// <summary>
-/// Android-backed scanner over <see cref="BluetoothLeScanner"/>, filtered on
-/// <see cref="BlueConnectOptions.ServiceUuid"/> (Android merges advertisement
-/// and scan response into one <c>ScanResult</c>, so the filter sees the
-/// service UUID even though the firmware puts it in the scan response).
+/// Android scanner over <see cref="BluetoothLeScanner"/>, filtered on <see
+/// cref="BlueConnectOptions.ServiceUuid"/>. Android merges the advertisement
+/// and the scan response into one <c>ScanResult</c>, so the filter matches
+/// although the firmware puts the UUID in the scan response.
 ///
-/// Discovery data is copied out of the Java objects immediately and the
-/// wrappers disposed — advertisements handed to clients are plain records.
-/// Requires BLUETOOTH_SCAN (and BLUETOOTH_CONNECT to connect) at runtime.
+/// Needs BLUETOOTH_SCAN at runtime, and BLUETOOTH_CONNECT to connect.
 /// </summary>
 public class Scanner : ScannerBase
 {
@@ -110,26 +108,26 @@ public class Scanner : ScannerBase
     {
         // Copy everything out of the Java objects, then dispose the wrappers:
         // nothing Java-owned survives past this method.
-        string? id;
+        string? platformId;
         string? name;
         bool connectable;
         int dbm;
-        bool? secured = null;
+        AdvertisedState? state = null;
 
         var device = result.Device;
         var record = result.ScanRecord;
         try
         {
-            id = device?.Address;
+            platformId = device?.Address;
             name = record?.DeviceName;
             connectable = !OperatingSystem.IsAndroidVersionAtLeast(26) || result.IsConnectable;
             dbm = result.Rssi;
 
-            // Android strips the company id: the returned bytes are the status payload.
+            // Android strips the company id: the returned bytes start at the status byte.
             var manufacturerData = record?.GetManufacturerSpecificData(Options.ManufacturerCompanyId);
-            if (manufacturerData is { Length: >= 1 })
+            if (manufacturerData is not null)
             {
-                secured = (manufacturerData[0] & BlueConnectConstants.SecuredStatusMask) != 0;
+                state = AdvertisedState.Parse(manufacturerData);
             }
         }
         finally
@@ -139,23 +137,32 @@ public class Scanner : ScannerBase
             result.Dispose();
         }
 
-        if (id is null)
+        if (platformId is null)
         {
             return;
         }
 
+        var id = Identify(platformId, state);
         var now = DateTimeOffset.Now;
-        var displayName = string.IsNullOrEmpty(name) ? "(unnamed)" : name;
+        name = string.IsNullOrEmpty(name) ? null : BlueConnectConstants.DisplayName(name);
+        var displayName = name ?? BlueConnectConstants.AnonymousDeviceName;
 
+        // A recognized device keeps its entry when it changes address. The
+        // name is taken from the new address then, because the device shows
+        // its name only in pairing mode.
         var advertisement = TryGetCached(id, out var previous)
             ? new Advertisement(
                 id,
-                string.IsNullOrEmpty(name) ? previous.LocalName : name,
+                platformId,
+                name ?? (previous.PlatformId == platformId ? previous.LocalName : displayName),
                 connectable,
-                secured ?? previous.IsSecured,
+                state?.IsSecured ?? previous.IsSecured,
+                state?.IdentityTokens ?? previous.IdentityTokens,
                 MergeRssi(previous.Rssi, dbm),
                 now)
-            : new Advertisement(id, displayName, connectable, secured ?? false, new Rssi(dbm, dbm, dbm), now);
+            : new Advertisement(
+                id, platformId, displayName, connectable, state?.IsSecured ?? false, state?.IdentityTokens ?? default,
+                new Rssi(dbm, dbm, dbm), now);
 
         Upsert(advertisement);
     }

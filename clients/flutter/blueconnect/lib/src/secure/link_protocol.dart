@@ -53,11 +53,13 @@ final class LinkIdentity {
 }
 
 /// What a session is opened with: this side's identity and, once paired, the
-/// device key it must present. No endorsement: this library does not carry
-/// client certificates.
+/// device key it must present. [endorsement] is an optional
+/// `ClientEndorsement` blob for [identity], which a Noise XX handshake sends
+/// in message 3.
 final class LinkSecurity {
-  const LinkSecurity(this.identity, this.pinnedPeerKey);
+  const LinkSecurity(this.identity, this.pinnedPeerKey, [this.endorsement]);
 
   final LinkIdentity identity;
   final Uint8List? pinnedPeerKey;
+  final Uint8List? endorsement;
 }

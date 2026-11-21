@@ -9,19 +9,16 @@ using Org.BouncyCastle.Security;
 namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
-/// Compact client endorsement: a CA-signed binding of a Noise XX
-/// initiator's X25519 static public key. Not X.509. One-way — the
-/// client presents this to the device; the device never presents a
-/// cert. The blob is small enough to be carried in Noise XX handshake message 3.
+/// Client endorsement: a CA's signature over a Noise XX initiator's X25519
+/// public key. The client sends it in XX message 3, and the device never sends
+/// one.
 ///
 /// Layout (97 bytes):
 ///   version (1) || subject X25519 public key (32) || Ed25519 signature (64)
 ///
-/// The signature is PURE_EDDSA over <c>version || subject</c>. Verify
-/// requires the provisioned CA root and that <c>subject</c> equals the
-/// initiator static just authenticated (<c>rs</c> after message 3).
-/// An endorsement grants no privilege by itself; a slot is written only
-/// by the button ceremony or by USB provisioning.
+/// The signature covers <c>version || subject</c>. The device checks it against
+/// its CA root and checks that the subject is the key the handshake proved. An
+/// endorsement grants no privilege.
 /// </summary>
 public static class ClientEndorsement
 {

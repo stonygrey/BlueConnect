@@ -2,10 +2,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* BlueConnect link: Noise_XX_25519_AESGCM_SHA256 responder, pins, privilege.
- * The dispatcher-facing contract is link_iface.h; this header adds the
- * Noise app's ceremony and identity API. Framing and the Verdigris command
- * set are elsewhere. Button/LED/shell are pairing_ui.
+/* Noise responder, pins, and privilege. link_iface.h is the contract with the
+ * dispatcher. This header adds the ceremony and identity API.
  */
 #ifndef LINK_H_
 #define LINK_H_
@@ -23,15 +21,15 @@ const uint8_t *link_static_public(void);
 bool link_has_pin(enum link_privilege privilege);
 const uint8_t *link_pin(enum link_privilege privilege);
 
-/* Possession-gated clears (USB shell / button hold): the lock falls first
- * so the slot clear goes through. link_unpair clears both tiers.
+/* Clears made with the kit in hand (USB shell or button hold). The lock is
+ * cleared first so that the slot clear succeeds. link_unpair clears both tiers.
  */
 void link_unpair(void);
 void link_clear_slot(enum link_privilege privilege);
 
-/* USB provisioning: pin a client key into a tier slot and lock it — no
- * ceremony may replace or remotely clear a locked slot; `vg clear` and the
- * button hold clear pins and locks together (possession).
+/* USB provisioning: pins a client key into a slot and locks it. A locked slot
+ * is not replaced by a ceremony or cleared by Unpair. `vg clear` and the button
+ * hold clear the pin and the lock.
  */
 bool link_set_pin(enum link_privilege privilege, const uint8_t key[32]);
 bool link_slot_locked(enum link_privilege privilege);
@@ -46,15 +44,14 @@ enum link_provenance {
 };
 enum link_provenance link_slot_provenance(enum link_privilege privilege);
 
-/* Rotates the device identity (vg/sk). Refuses when one exists unless
- * force — rotation makes every phone's pinned device key fail the pin check on its next
- * session, which is what the TOFU model requires.
+/* Replaces the device identity (vg/sk). Refuses when one exists unless `force`,
+ * because every phone that pinned the old key then fails its pin check.
  */
 bool link_keygen(bool force);
 
-/* Optional endorsement CA root (Ed25519 public). Empty = skip cert checks
- * (today's 0x5A handshake). Loaded = 0x5A still allowed; a cert blob is
- * verified fail-closed. Endorsement does not grant privilege.
+/* Optional endorsement CA root (Ed25519 public key). Without a root,
+ * endorsements are not checked. With one, an endorsement must verify or the
+ * handshake aborts. An endorsement grants no privilege.
  */
 bool link_has_ca_root(void);
 const uint8_t *link_ca_root(void);
@@ -68,5 +65,11 @@ bool link_session_endorsed(void);
  */
 enum link_privilege link_armed(void);
 void link_confirm(enum link_privilege pressed);
+
+/* A pairing button was pressed with no Pair request waiting. The press confirms
+ * the next Pair request for that privilege if it arrives while pairing mode
+ * lasts.
+ */
+void link_confirm_early(enum link_privilege pressed);
 
 #endif /* LINK_H_ */

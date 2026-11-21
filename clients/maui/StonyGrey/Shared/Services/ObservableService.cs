@@ -8,14 +8,11 @@ using StonyGrey.Shared.Services.Abstractions;
 namespace StonyGrey.Shared.Services;
 
 /// <summary>
-/// Base for snapshot-plus-stream services: owns the BehaviorSubject (which
-/// gives subscribers the current value immediately, honoring the
-/// <see cref="IObservableService{TState}"/> contract), a serialization gate
-/// for storage work, and the canonical disposal pattern. Derived classes
-/// publish through <see cref="Publish"/> and put extra teardown in
-/// <see cref="DisposeCore"/>; a service with async teardown (awaiting a
-/// loop) overrides <see cref="DisposeAsyncCore"/> and ends it with
-/// <see cref="ReleaseResources"/>.
+/// Base for <see cref="IObservableService{TState}"/> services. It holds the
+/// BehaviorSubject, a gate that serializes storage work, and the disposal
+/// pattern. Derived classes publish through <see cref="Publish"/> and put extra
+/// teardown in <see cref="DisposeCore"/>, or in <see cref="DisposeAsyncCore"/>
+/// when teardown must await.
 /// </summary>
 public abstract class ObservableService<TState> : IObservableService<TState>
 {

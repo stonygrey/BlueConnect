@@ -4,13 +4,10 @@
 namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
-/// The Noise suite this link speaks, and its sizes. Two patterns over one
-/// suite: XX for first contact (both statics exchanged in-band, trust
-/// created afterwards by pin or ceremony) and IK once this side holds the
-/// peer's key — one round trip shorter, and the device's identity never
-/// travels. The implementation is Torann (validated against the complete
-/// cacophony and snow reference suites); the firmware mirrors both patterns
-/// in C over PSA crypto, selecting by the first handshake frame's length.
+/// The Noise suite and its sizes. XX is for first contact, when both static
+/// keys are exchanged. IK is for a side that already holds the peer's key, and
+/// takes one round trip less. The firmware implements both in C and selects by
+/// the length of the first handshake frame.
 /// </summary>
 public static class LinkProtocol
 {

@@ -8,8 +8,8 @@ using StonyGrey.BlueConnect.Abstractions;
 namespace StonyGrey.BlueConnect.Core;
 
 /// <summary>
-/// One-byte GATT segment header: <c>seq</c> in bits 7–4, reserved bit 3,
-/// <c>ABORT</c> / <c>END</c> / <c>START</c> in bits 2–0. See
+/// One-byte GATT segment header: <c>seq</c> in bits 7 to 4, reserved bit 3, and
+/// <c>ABORT</c>, <c>END</c>, <c>START</c> in bits 2 to 0. See
 /// <c>documents/ble-framing.md</c>.
 /// </summary>
 public static class SegmentHeader

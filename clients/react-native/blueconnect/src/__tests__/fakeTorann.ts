@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * A stand-in for `@stonygrey/torann` with no cryptography: handshake messages
- * have the lengths the real suites produce and carry the payload in clear,
- * and the transport appends a 16-byte tag of zeros. The link, framing, and
- * Verdigris layers above it are what the tests exercise; the real Noise
- * session is exercised against the board.
+ * A stand-in for `@stonygrey/torann` with no cryptography. Handshake messages
+ * have the real lengths and carry the payload in clear, and the transport
+ * appends a 16-byte tag of zeros. The tests exercise the link, framing, and
+ * Verdigris layers above it. The real Noise session is exercised against the
+ * board.
  */
 export class TorannError extends Error {
   constructor(
@@ -53,7 +53,11 @@ class FakeTransport {
   close(): void {}
 }
 
-/** The XX message lengths: 32, 97, 65; the IK lengths: 97, 49. The payload byte is last before the final tag. */
+/**
+ * The XX message lengths: 32, 96, 64; the IK lengths: 96, 48, each with an
+ * empty payload. A payload lengthens its message by its own length and is
+ * last before the final tag.
+ */
 class FakeHandshake {
   private step = 0;
   private remote: Uint8Array | null;
@@ -69,28 +73,29 @@ class FakeHandshake {
   }
 
   private lengths(): number[] {
-    return this.pattern === 'XX' ? [keyLength, 97, 65] : [97, 49];
+    return this.pattern === 'XX' ? [keyLength, 96, 64] : [96, 48];
   }
 
   writeMessage(payload: Uint8Array = new Uint8Array(0)): { message: Uint8Array; handshakeHash: Uint8Array | null; transport: FakeTransport | null } {
     const lengths = this.lengths();
-    const message = new Uint8Array(lengths[this.step]);
+    const message = new Uint8Array(lengths[this.step] + payload.length);
     // Messages that carry the static key put it first; the payload goes before the trailing tag.
     const carriesStatic = this.pattern === 'XX' ? this.step > 0 : this.step === 0;
     if (carriesStatic) message.set(this.local.publicKey, 0);
-    if (payload.length > 0) message[message.length - tagLength - 1] = payload[0];
+    if (payload.length > 0) message.set(payload, message.length - tagLength - payload.length);
     this.step++;
     return { message, ...this.completion() };
   }
 
   readMessage(message: Uint8Array): { payload: Uint8Array; handshakeHash: Uint8Array | null; transport: FakeTransport | null } {
     const lengths = this.lengths();
-    if (message.length !== lengths[this.step]) {
+    const extra = message.length - lengths[this.step];
+    if (extra < 0 || (extra > 0 && message.length <= keyLength)) {
       throw new TorannError('authenticationFailed', `Handshake message ${this.step + 1} has the wrong length.`);
     }
     const carriesStatic = this.pattern === 'XX' ? this.step > 0 : this.step === 0;
     if (carriesStatic) this.remote = message.slice(0, keyLength);
-    const payload = message.length > keyLength ? Uint8Array.of(message[message.length - tagLength - 1]) : new Uint8Array(0);
+    const payload = message.length > keyLength ? message.slice(message.length - tagLength - extra, message.length - tagLength) : new Uint8Array(0);
     this.step++;
     return { payload, ...this.completion() };
   }

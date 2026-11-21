@@ -1,29 +1,49 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import { Stack } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Tabs, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { View } from 'react-native';
+import { View, type ColorValue } from 'react-native';
 
+import type { PairedDevice } from '../src/data/pairingRepository';
 import { AppProvider } from '../src/state/container';
-import { DeviceHeading } from '../src/ui/DeviceHeading';
 import { ToastHost } from '../src/ui/ToastHost';
 import { usePalette } from '../src/ui/theme';
 
 /**
- * Navigation: the scan list is the home page, and a device's pages
- * are pushed on top once a device is selected, with the navigation bar's
- * back arrow returning to the list. Toasts are overlaid on every page.
+ * The app opens on the commands of the paired device it last worked with.
+ * With no such device it stays on the device list.
+ */
+function openRestored(device: PairedDevice | null): void {
+  if (device?.high) {
+    router.navigate('/high');
+  } else if (device?.low) {
+    router.navigate('/low');
+  }
+}
+
+/**
+ * The five tabs: Devices, Noise, High, Low, and Loop. Every tab opens with no
+ * device selected, and its buttons are disabled until one is. Toasts overlay
+ * every tab.
  */
 export default function RootLayout() {
   const palette = usePalette();
+  const icon = (name: keyof typeof Ionicons.glyphMap) =>
+    function TabIcon({ color, size }: { color: ColorValue; size: number }) {
+      return <Ionicons name={name} color={color} size={size} />;
+    };
   return (
-    <AppProvider>
+    <AppProvider onRestored={openRestored}>
       <View style={{ flex: 1 }}>
-        <Stack screenOptions={{ headerTintColor: palette.primary }}>
-          <Stack.Screen name="index" options={{ headerShown: false }} />
-          <Stack.Screen name="device" options={{ headerTitle: () => <DeviceHeading />, headerBackTitle: 'Devices' }} />
-        </Stack>
+        <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: palette.primary }}>
+          <Tabs.Screen name="index" options={{ title: 'Devices', tabBarButtonTestID: 'tab-devices', tabBarIcon: icon('bluetooth') }} />
+          <Tabs.Screen name="noise" options={{ title: 'Noise', tabBarButtonTestID: 'tab-noise', tabBarIcon: icon('lock-closed') }} />
+          <Tabs.Screen name="high" options={{ title: 'High', tabBarButtonTestID: 'tab-high', tabBarIcon: icon('arrow-up') }} />
+          <Tabs.Screen name="low" options={{ title: 'Low', tabBarButtonTestID: 'tab-low', tabBarIcon: icon('arrow-down') }} />
+          <Tabs.Screen name="loop" options={{ title: 'Loop', tabBarButtonTestID: 'tab-loop', tabBarIcon: icon('repeat') }} />
+        </Tabs>
         <ToastHost />
       </View>
       <StatusBar style="auto" />

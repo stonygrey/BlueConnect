@@ -5,7 +5,7 @@ package com.stonygrey.blueconnect.secure
 
 import com.stonygrey.blueconnect.abstractions.BleTransportException
 
-/** The one-byte frame type in front of every reassembled message (`documents/noise-security.md`, "Wire framing"). */
+/** The one-byte frame type in front of every reassembled message (`documents/security.md`, "Wire framing"). */
 object FrameType {
     const val PLAINTEXT = 0x00
     const val HANDSHAKE = 0x01

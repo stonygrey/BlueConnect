@@ -23,7 +23,8 @@ public class Peripheral : PeripheralBase
     private readonly CBUUID _txUuid;
 
     private readonly CBCentralManager _central;
-    private readonly CBPeripheral _cb;
+    private readonly Scanner _scanner;
+    private CBPeripheral _cb;
     private readonly PeripheralDelegate _delegate;
 
     private TaskCompletionSource? _connectTcs;
@@ -40,6 +41,7 @@ public class Peripheral : PeripheralBase
         _serviceUuid = CBUUID.FromString(options.ServiceUuid.ToString());
         _rxUuid = CBUUID.FromString(options.RxCharacteristicUuid.ToString());
         _txUuid = CBUUID.FromString(options.TxCharacteristicUuid.ToString());
+        _scanner = scanner;
         _central = central;
         _cb = cb;
         _delegate = new PeripheralDelegate(this);
@@ -52,6 +54,9 @@ public class Peripheral : PeripheralBase
 
     protected override async Task ConnectCore(CancellationToken cancellationToken)
     {
+        // The native peripheral is taken for each attempt, because a
+        // recognized device is a new one after it changes address.
+        _cb = _scanner.Native(Advertisement.Id) ?? _cb;
         _cb.Delegate = _delegate;
 
         _connectTcs = NewTcs();

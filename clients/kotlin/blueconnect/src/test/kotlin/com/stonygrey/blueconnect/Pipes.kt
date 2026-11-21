@@ -12,7 +12,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-val pipeAdvertisement = Advertisement("pipe", "pipe", true, false, Rssi(-50), System.currentTimeMillis())
+val pipeAdvertisement = Advertisement("pipe", "pipe", "pipe", true, false, ByteArray(0), Rssi(-50), System.currentTimeMillis())
 
 fun payload(length: Int): ByteArray = ByteArray(length) { it.toByte() }
 

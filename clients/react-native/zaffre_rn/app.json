@@ -2,7 +2,7 @@
   "expo": {
     "name": "Zaffre React",
     "slug": "zaffre-react",
-    "version": "1.0.2",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "zaffre-react",

@@ -15,6 +15,8 @@ return args switch
         Clear(tier, OptionValue(rest, "--port")),
     ["clear", .. var rest] => Serial("vg clear", OptionValue(rest, "--port")),
     ["confirm", .. var rest] => Serial("vg confirm", OptionValue(rest, "--port")),
+    ["pairmode", "off", .. var rest] => Serial("vg pairmode off", OptionValue(rest, "--port")),
+    ["pairmode", .. var rest] => Serial("vg pairmode", OptionValue(rest, "--port")),
     ["wipe", .. var rest] => Serial("vg wipe", OptionValue(rest, "--port")),
     ["console", .. var rest] => Console_(OptionValue(rest, "--port"), OptionValue(rest, "--seconds")),
     ["shell", var cmd, .. var rest] => Serial(cmd, OptionValue(rest, "--port")),
@@ -47,6 +49,11 @@ static int Usage()
                     same as holding Button 4 for 5 s).
           confirm   Confirm an in-progress pairing ceremony (same as the
                     matching button; USB access is the same possession proof).
+          pairmode [off]
+                    Advertise the serial number for 60 s so that the device
+                    can be picked out for pairing (same as a short press
+                    of Button 2 or 3 while no pairing is waiting). A device
+                    with no slot pinned always does.
           wipe      Factory wipe: slots, locks, and the device identity/key
                     (same as holding Buttons 2+3 for 5 s). Invalidates every
                     printed QR; pinned phones fail the pin check on their

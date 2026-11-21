@@ -70,10 +70,9 @@ internal static class SerialShell
     }
 
     /// <summary>
-    /// Writes a command in small paced chunks: an unpaced long line — a hex
-    /// CCS or verifier — loses characters between the J-Link's USB CDC and
-    /// the chip's UART and produces no error. Verified empirically: enlarging
-    /// the shell's RX ring alone does not fix it; pacing does.
+    /// Writes a command in small paced chunks. A long line sent at once loses
+    /// characters between the J-Link's USB CDC and the chip's UART, with no
+    /// error.
     /// </summary>
     private static void WritePaced(SerialPort serial, string text)
     {

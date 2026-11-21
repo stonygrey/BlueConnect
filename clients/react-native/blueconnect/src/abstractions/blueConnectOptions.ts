@@ -11,7 +11,32 @@ export const BlueConnectConstants = {
   lowPrivilegePairedFlag: 0x01,
   highPrivilegePairedFlag: 0x02,
   securedStatusMask: 0x03,
+  /**
+   * The format version of the manufacturer data, the byte after the status
+   * byte. Version 1 is followed by two identity tokens, low slot then high.
+   */
+  advertisementFormatVersion: 0x01,
+  identityTokenNonceLength: 4,
+  identityTokenTagLength: 4,
+  /** One identity token: a nonce followed by a truncated MAC. */
+  identityTokenLength: 8,
+  /**
+   * Shown for a device that advertises no name. The firmware advertises its
+   * serial number only while it is in pairing mode.
+   */
+  anonymousDeviceName: 'Verdigris',
 } as const;
+
+/**
+ * The name shown for a device: "Verdigris NNNN" when it advertises its serial
+ * number NNNN as its local name, and "Verdigris" when it advertises none. The
+ * firmware sends only the digits, to save advertising bytes.
+ */
+export function displayName(advertisedName: string | null | undefined): string {
+  const anonymous = BlueConnectConstants.anonymousDeviceName;
+  if (!advertisedName) return anonymous;
+  return advertisedName.startsWith(anonymous) ? advertisedName : `${anonymous} ${advertisedName}`;
+}
 
 /**
  * Connection and command policy. The app uses the defaults as they stand;

@@ -5,8 +5,8 @@ import BlueConnect
 import Foundation
 
 let pipeAdvertisement = Advertisement(
-    id: "pipe", localName: "pipe", isConnectable: true, isSecured: false,
-    rssi: Rssi(-50), timestamp: Date())
+    id: "pipe", platformId: "pipe", localName: "pipe", isConnectable: true, isSecured: false,
+    identityTokens: Data(), rssi: Rssi(-50), timestamp: Date())
 
 /// Test double: inbound ATT values are queued by the test, outbound writes
 /// are recorded and can be scripted to fail.

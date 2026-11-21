@@ -4,6 +4,7 @@
 package com.stonygrey.blueconnect
 
 import com.stonygrey.blueconnect.core.SegmentLink
+import com.stonygrey.blueconnect.secure.ClientEndorsement
 import com.stonygrey.blueconnect.secure.FrameType
 import com.stonygrey.blueconnect.secure.LinkIdentity
 import com.stonygrey.blueconnect.secure.LinkProtocol
@@ -19,12 +20,10 @@ import kotlinx.coroutines.launch
 import verdigris.Verdigris
 
 /**
- * An in-process Verdigris responder on the far end of a [LoopbackPipe]: it
- * runs Torann's responder side of the handshake (XX or IK, selected by the
- * length of message 1 as the firmware does), then answers each sealed request
- * through [handler]. It checks the lengths and the 0x5A payload the firmware
- * checks, so the initiator is tested against the wire rules before it meets
- * the board.
+ * A Verdigris responder on the far end of a [LoopbackPipe]. It runs Torann's
+ * responder side of the handshake, XX or IK by the length of message 1, and
+ * answers each sealed request through [handler]. It checks the lengths and the
+ * empty payload as the firmware does.
  */
 class FakeDevice(
     private val pipe: LoopbackPipe,
@@ -35,11 +34,15 @@ class FakeDevice(
     private val lock = Any()
     private val lengths = ArrayList<Int>()
     private var pattern = ""
+    private var message3Payload: ByteArray? = null
 
     /** The lengths of the handshake messages, in order, as the device saw them. */
     val observedHandshakeLengths: List<Int> get() = synchronized(lock) { lengths.toList() }
 
     val observedPattern: String get() = synchronized(lock) { pattern }
+
+    /** The payload of XX message 3, which is the single byte or an endorsement. */
+    val observedMessage3Payload: ByteArray? get() = synchronized(lock) { message3Payload }
 
     fun start() {
         scope.launch { serve() }
@@ -99,7 +102,10 @@ class FakeDevice(
                         check(type3 == FrameType.HANDSHAKE) { "XX message 3 type" }
                         record(message3.size)
                         val read3 = handshake.readMessage(message3)
-                        check(read3.payload.contentEquals(SecureLink.HANDSHAKE_PAYLOAD)) { "XX message 3 payload" }
+                        // A device without a CA root accepts a well-formed
+                        // endorsement and ignores it.
+                        check(read3.payload.contentEquals(SecureLink.HANDSHAKE_PAYLOAD) || ClientEndorsement.isBlob(read3.payload)) { "XX message 3 payload" }
+                        synchronized(lock) { message3Payload = read3.payload }
                         transport = read3.transport!!
                     } finally {
                         handshake.close()

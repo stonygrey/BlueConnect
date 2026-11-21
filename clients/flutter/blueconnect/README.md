@@ -23,12 +23,13 @@ format `lib/smalt` parses.
 
 `lib/src/secure` holds `SecureLink`, the initiator of the Noise XX and
 IK link over [Torann](https://pub.dev/packages/torann)
-(`documents/noise-security.md`). It is the initiator half only: the
+(`documents/security.md`). It is the initiator half only: the
 responder is the firmware, and the tests use Torann's responder. Every
 Torann call crosses to the host over Pigeon, so the parsed protocols are
 futures, cached after the first use. `noise_payloads.dart` parses the
-`SGNK1` and `SGNE1` QR payloads. The library does not carry client
-endorsements.
+`SGNK1` and `SGNE1` QR payloads. `client_endorsement.dart` checks the
+layout and the subject of a client endorsement, which `SecureLink` sends
+as the payload of XX message 3 when `LinkSecurity.endorsement` is set.
 
 `lib/src/verdigris` holds `VerdigrisPeripheral`, the typed commands over
 the secure link, one at a time, each request with a fresh id and its

@@ -10,7 +10,7 @@ import com.stonygrey.blueconnect.abstractions.BleScanner
 import com.stonygrey.blueconnect.abstractions.BlueConnectOptions
 import com.stonygrey.blueconnect.core.IoLog
 import com.stonygrey.zaffre.ble.AndroidScanner
-import com.stonygrey.zaffre.data.DeviceSelection
+import com.stonygrey.zaffre.data.SelectedDevice
 import com.stonygrey.zaffre.data.EncryptedCredentialStore
 import com.stonygrey.zaffre.data.PairingRepository
 import com.stonygrey.zaffre.domain.CommandRunner
@@ -21,10 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /**
- * The Kotlin client of the Verdigris device: Noise XX/IK link security over
- * BLE through the `:blueconnect` module and Torann. The object graph is
- * built by hand in [AppContainer], the manual dependency injection Google's
- * architecture guide describes for an app this size.
+ * The Kotlin client of the Verdigris device. The object graph is built by hand
+ * in [AppContainer].
  */
 class ZaffreApplication : Application() {
     lateinit var container: AppContainer
@@ -53,11 +51,11 @@ class AppContainer(context: Context) {
     val options = BlueConnectOptions()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val scanner: BleScanner = AndroidScanner(context, options, scope)
-    val pairings = PairingRepository(EncryptedCredentialStore(context))
-    val selection = DeviceSelection()
+    val pairings = PairingRepository(EncryptedCredentialStore(context), scanner, context.filesDir)
+    val selection = SelectedDevice(scanner, pairings, scope)
     val toasts = Toasts()
-    val commands = CommandRunner(scanner, options, pairings, toasts)
-    val loop = SoakLoop(scanner, options, pairings, scope)
+    val commands = CommandRunner(scanner, options, pairings, selection, toasts)
+    val loop = SoakLoop(scanner, options, pairings, selection, scope)
 }
 
 val Context.container: AppContainer

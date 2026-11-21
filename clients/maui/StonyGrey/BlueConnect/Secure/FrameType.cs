@@ -4,8 +4,8 @@
 namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
-/// The secure link's type dialect — the first byte of a reassembled message.
-/// Segment framing does not interpret these.
+/// The first byte of a reassembled message, which says what the rest is.
+/// Segment framing does not interpret it.
 /// </summary>
 public static class FrameType
 {

@@ -6,11 +6,10 @@ using StonyGrey.BlueConnect.Abstractions;
 namespace StonyGrey.BlueConnect.Verdigris;
 
 /// <summary>
-/// The Verdigris command/response API over a connected <see cref="IPeripheral"/>.
-/// Values come back as values; anything abnormal throws — <see cref="VerdigrisException"/>
-/// when the device rejects a request, <see cref="BleTransportException"/> when the
-/// link fails, <see cref="TimeoutException"/> when a command exceeds the configured
-/// command timeout.
+/// The Verdigris commands over a connected <see cref="IPeripheral"/>. A command
+/// throws <see cref="VerdigrisException"/> when the device rejects it, <see
+/// cref="BleTransportException"/> when the link fails, and <see
+/// cref="TimeoutException"/> when it takes longer than the command timeout.
 /// </summary>
 public interface IVerdigrisPeripheral : IDisposable, IAsyncDisposable
 {
@@ -34,21 +33,21 @@ public interface IVerdigrisPeripheral : IDisposable, IAsyncDisposable
     Task<bool> SetLed(bool on, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Sets the serial number in the device's advertised "Verdigris NNNN"
-    /// name (persisted on-device); returns the resulting name. High privilege.
+    /// Sets the serial number (persisted on-device), which the device
+    /// advertises as its name while in pairing mode; returns it as
+    /// advertised. High privilege.
     /// </summary>
     Task<string> SetSerialNumber(ushort serialNumber, CancellationToken cancellationToken = default);
 
-    /// <summary>Reads the device's advertised name. Low privilege.</summary>
+    /// <summary>Reads the serial number, as the device advertises it in pairing mode. Low privilege.</summary>
     Task<string> GetSerialNumber(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Runs the pairing ceremony over a secure session: the device arms its
-    /// confirmation window (LED 3 + Button 3 = low, LED 4 + Button 4 = high)
-    /// and this call completes once the matching button is pressed
-    /// (VerdigrisException otherwise). On success the session's client key is
-    /// pinned into the requested privilege slot; returns the device's proven
-    /// static key for the caller to pin.
+    /// Runs the pairing ceremony over a secure session. The device waits for
+    /// the matching button (Button 2 for low, Button 3 for high) and pins the
+    /// session's client key into the requested slot. Returns the device's
+    /// static key for the caller to pin. Throws <see
+    /// cref="VerdigrisException"/> when the button is not pressed.
     /// </summary>
     Task<byte[]> Pair(Protocol.Privilege privilege, CancellationToken cancellationToken = default);
 

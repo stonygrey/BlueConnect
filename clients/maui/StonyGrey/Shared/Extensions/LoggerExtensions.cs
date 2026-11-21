@@ -1,15 +1,13 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-// Compile-time caller info for ILogger via the Here() pattern:
+// Caller information for ILogger:
 //
 //     logger.Here().LogInformation("user {Name} logged in", name);
 //
-// Here() captures [CallerFilePath]/[CallerMemberName]/[CallerLineNumber] at the call
-// site (compile-time, zero runtime cost to capture) and returns a lightweight ILogger
-// wrapper that prepends "File.Member:Line" to the rendered message and exposes it as
-// a structured {Caller} property. Everything after .Here() is the unmodified MEL API —
-// every overload, EventId, params, LoggerMessage delegates, scopes all work.
+// Here() captures the caller's file, member, and line at compile time and
+// returns an ILogger that prepends "File.Member:Line" to the message and adds a
+// {Caller} property.
 using System.Collections;
 using Microsoft.Extensions.Logging;
 using System.Runtime.CompilerServices;

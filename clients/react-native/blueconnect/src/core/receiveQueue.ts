@@ -9,11 +9,9 @@ interface Waiter {
 }
 
 /**
- * The inbound ATT value queue behind `BlePeripheral.read`: notifications are
- * pushed from the platform callback, and one reader pops them in order. A
- * `pop` with a timeout withdraws its waiter when the timeout elapses, so a late
- * value is kept for the next reader instead of being lost to a promise nobody
- * awaits.
+ * The queue of inbound ATT values behind `BlePeripheral.read`. The platform
+ * callback pushes notifications and one reader pops them in order. A `pop` that
+ * times out withdraws its waiter, so a late value is kept for the next reader.
  */
 export class ReceiveQueue {
   private readonly items: Uint8Array[] = [];

@@ -2,10 +2,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* Noise_XX_25519_AESGCM_SHA256 responder on PSA Crypto (Oberon/CryptoCell).
- * Mirrors the host SecureLink. Pairing buttons/LEDs/shell are in pairing_ui.
- * Optional client endorsement (compact Ed25519 blob in XX message 3) is
- * verified here; it never grants privilege.
+/* Noise XX and IK responder on PSA Crypto. Buttons, LEDs, and the shell are in
+ * pairing_ui. The optional client endorsement in XX message 3 is verified here
+ * and grants no privilege.
  */
 #include "link.h"
 #include "pairing_ui.h"
@@ -28,43 +27,38 @@ LOG_MODULE_REGISTER(link);
 
 #define HASH_LEN 32
 
-/* How long Pair waits for the button. The value is arbitrary and specific
- * to this implementation; the host's VerdigrisPeripheral.PairTimeout is
- * longer than it, so that the host is still waiting when the window closes
- * and the STATUS_UNAUTHENTICATED answer is sent. The two should be kept in
- * sync.
+/* How long Pair waits for the button. The host's
+ * VerdigrisPeripheral.PairTimeout must be longer, so that the host is still
+ * waiting when the window closes.
  */
 #define PAIR_WINDOW_SECONDS 30
 
-/* Handshake messages 2 and 3 carry this single ignored byte instead of an
- * empty payload: the host's Android AES-GCM rejects zero-length inputs.
+/* Handshake payloads are empty, except for an endorsement in XX message 3.
+ * An empty payload is sealed from this address with a length of zero, so
+ * that the AEAD driver is never given a null input pointer.
  */
-static const uint8_t hs_payload[1] = { 0x5A };
+static const uint8_t no_payload[1];
 
-/* Compact client endorsement (XX message 3 payload when present):
- *   version (1) || subject X25519 public key (32) || Ed25519 signature (64)
- * Signature is PURE_EDDSA over version || subject, under the provisioned
- * CA root. Binding: subject must equal the initiator static just proven.
+/* Client endorsement, the optional payload of XX message 3: version (1),
+ * subject X25519 public key (32), Ed25519 signature (64) over the version and
+ * subject. The subject must equal the initiator static just proven.
  */
 #define ENDORSEMENT_VERSION 0x01
 #define ENDORSEMENT_SIG_LEN 64
 #define ENDORSEMENT_LEN (1 + LINK_KEY_LEN + ENDORSEMENT_SIG_LEN)
 
-/* Exact on-wire sizes. XX message 1 is e plus an empty unencrypted payload.
- * A pinned client opens with IK instead (it already holds this device's
- * static key): message 1 is e + enc(s) + enc(payload) — 97 bytes, so the
- * first handshake frame's length selects the pattern unambiguously.
- * XX message 3 is dummy-sized (0x5A) or cert-sized; both are accepted.
+/* Sizes on the wire. XX message 1 is e alone, 32 bytes. A pinned client opens
+ * with IK, whose message 1 is e + enc(s) + enc(empty payload), 96 bytes, so
+ * the length of the first frame selects the pattern. XX message 3 carries an
+ * empty payload or an endorsement.
  */
 #define HS_MSG1_LEN LINK_KEY_LEN
-#define HS_MSG2_LEN (LINK_KEY_LEN + LINK_KEY_LEN + LINK_TAG_LEN + \
-		     sizeof(hs_payload) + LINK_TAG_LEN)
-#define HS_MSG3_LEN (LINK_KEY_LEN + LINK_TAG_LEN + sizeof(hs_payload) + LINK_TAG_LEN)
+#define HS_MSG2_LEN (LINK_KEY_LEN + LINK_KEY_LEN + LINK_TAG_LEN + LINK_TAG_LEN)
+#define HS_MSG3_LEN (LINK_KEY_LEN + LINK_TAG_LEN + LINK_TAG_LEN)
 #define HS_MSG3_CERT_LEN (LINK_KEY_LEN + LINK_TAG_LEN + ENDORSEMENT_LEN + \
 			  LINK_TAG_LEN)
-#define HS_IK_MSG1_LEN (LINK_KEY_LEN + LINK_KEY_LEN + LINK_TAG_LEN + \
-			sizeof(hs_payload) + LINK_TAG_LEN)
-#define HS_IK_MSG2_LEN (LINK_KEY_LEN + sizeof(hs_payload) + LINK_TAG_LEN)
+#define HS_IK_MSG1_LEN (LINK_KEY_LEN + LINK_KEY_LEN + LINK_TAG_LEN + LINK_TAG_LEN)
+#define HS_IK_MSG2_LEN (LINK_KEY_LEN + LINK_TAG_LEN)
 
 static bool key_is_zero(const uint8_t key[LINK_KEY_LEN])
 {
@@ -87,16 +81,15 @@ static uint8_t pin_lo[LINK_KEY_LEN];
 static bool have_pin_lo;
 static uint8_t pin_hi[LINK_KEY_LEN];
 static bool have_pin_hi;
-/* The factory enrollment key. A session proven with it may only Enroll;
- * it is written and cleared on the USB shell alone and never advertised.
+/* The enrollment key. A session proven with it may only Enroll. It is written
+ * and cleared over the USB shell only.
  */
 static uint8_t pin_en[LINK_KEY_LEN];
 static bool have_pin_en;
-/* Slot provenance (persisted as one byte). USB-provisioned slots are
- * locked: no ceremony may replace them and no remote Unpair clears them;
- * only USB possession touches them. An enrolled slot refuses the ceremony
- * too (a button press must not displace the enrolled phone) but its own
- * occupant may Unpair it, and a later Enroll replaces it.
+/* How a slot was filled, stored as one byte. A USB-provisioned slot is locked:
+ * no ceremony replaces it and Unpair does not clear it. An enrolled slot also
+ * refuses the ceremony, but its occupant may Unpair it and a later Enroll
+ * replaces it.
  */
 #define LOCK_NONE 0
 #define LOCK_USB 1
@@ -138,6 +131,7 @@ static struct {
 
 static int store_save(const char *key, const void *val, size_t len);
 static void store_delete(const char *key);
+static void adv_keys_refresh(void);
 
 /* ---- Pairing ceremony state ---- */
 
@@ -275,8 +269,8 @@ static bool dh(psa_key_id_t priv, const uint8_t peer_pub[LINK_KEY_LEN],
 		return false;
 	}
 
-	/* Contributory DH: a low-order peer public key yields an all-zero
-	 * shared secret (RFC 7748). Refuse it the way the host does.
+	/* A low-order peer key gives an all-zero shared secret (RFC 7748).
+	 * Refuse it.
 	 */
 	if (key_is_zero(out)) {
 		memset(out, 0, LINK_KEY_LEN);
@@ -365,27 +359,24 @@ static bool endorsement_verify(const uint8_t cert[ENDORSEMENT_LEN],
 	return true;
 }
 
-/* Dummy 0x5A is always fine (missing cert is not a failure). A cert blob is
- * verified only when a root is loaded; failure aborts. Other payloads fail
- * closed if a root is loaded, and are rejected without a root (today's
- * 0x5A-only handshake).
+/* An empty payload is always accepted. An endorsement is verified only when a
+ * root is loaded, and a failed check aborts. Any other payload is rejected.
  */
 static bool accept_xx_payload(const uint8_t *payload, size_t len,
 			      const uint8_t rs[LINK_KEY_LEN])
 {
-	if (len == sizeof(hs_payload) && payload[0] == hs_payload[0]) {
+	if (len == 0) {
 		session.endorsed = false;
 		return true;
 	}
 
 	if (len != ENDORSEMENT_LEN || payload[0] != ENDORSEMENT_VERSION) {
-		LOG_WRN("Handshake payload is not dummy and not a cert; aborting");
+		LOG_WRN("Handshake payload is not empty and not a cert; aborting");
 		return false;
 	}
 
-	/* No root to verify against: tolerate a well-formed cert so clients
-	 * that carry one can still connect to a rootless (e.g. freshly wiped)
-	 * device. The session is simply not endorsed — no privilege either way.
+	/* No root: accept a well-formed endorsement, so that a client carrying
+	 * one can still reach a wiped device. The session is not endorsed.
 	 */
 	if (!have_ca_root) {
 		session.endorsed = false;
@@ -525,6 +516,87 @@ static bool ss_decrypt_and_hash(struct symmetric_state *ss, const uint8_t *ct, s
 	return ss_mix_hash(ss, ct, ct_len);
 }
 
+/* ---- Advertised recognition tokens ---- */
+
+#define ADV_KEY_INFO "BlueConnectAdv/1"
+
+/* One HMAC key per slot, held as a PSA key, so that drawing a token is a single
+ * MAC. 0 means the slot is empty.
+ */
+static psa_key_id_t adv_key_lo;
+static psa_key_id_t adv_key_hi;
+
+static void adv_key_derive(psa_key_id_t *key, bool have_pin, const uint8_t pin[LINK_KEY_LEN])
+{
+	static const uint8_t no_salt[HASH_LEN];
+	psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+	uint8_t info[sizeof(ADV_KEY_INFO)];
+	uint8_t shared[LINK_KEY_LEN];
+	uint8_t prk[HASH_LEN];
+	uint8_t okm[HASH_LEN];
+	psa_key_id_t s_priv;
+	bool ok;
+
+	destroy_key(key);
+	if (!have_pin || !have_identity || !import_x25519(static_priv, &s_priv)) {
+		return;
+	}
+
+	ok = dh(s_priv, pin, shared);
+	psa_destroy_key(s_priv);
+
+	/* HKDF-SHA256, one output block: info || 0x01. */
+	memcpy(info, ADV_KEY_INFO, sizeof(ADV_KEY_INFO) - 1);
+	info[sizeof(ADV_KEY_INFO) - 1] = 0x01;
+	ok = ok && hmac_sha256(no_salt, shared, sizeof(shared), prk) &&
+	     hmac_sha256(prk, info, sizeof(info), okm);
+
+	if (ok) {
+		psa_set_key_type(&attr, PSA_KEY_TYPE_HMAC);
+		psa_set_key_bits(&attr, HASH_LEN * 8);
+		psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_MESSAGE);
+		psa_set_key_algorithm(&attr, PSA_ALG_HMAC(PSA_ALG_SHA_256));
+		if (psa_import_key(&attr, okm, sizeof(okm), key) != PSA_SUCCESS) {
+			*key = 0;
+		}
+	}
+
+	memset(shared, 0, sizeof(shared));
+	memset(prk, 0, sizeof(prk));
+	memset(okm, 0, sizeof(okm));
+}
+
+/* Call after any change to a pin or to the device identity. */
+static void adv_keys_refresh(void)
+{
+	adv_key_derive(&adv_key_lo, have_pin_lo, pin_lo);
+	adv_key_derive(&adv_key_hi, have_pin_hi, pin_hi);
+}
+
+void link_adv_tokens(uint8_t out[LINK_ADV_TOKENS_LEN])
+{
+	const psa_key_id_t keys[] = { adv_key_lo, adv_key_hi };
+	uint8_t mac[HASH_LEN];
+	size_t mac_len;
+
+	/* The nonces, and the whole token of an empty slot. */
+	if (psa_generate_random(out, LINK_ADV_TOKENS_LEN) != PSA_SUCCESS) {
+		memset(out, 0, LINK_ADV_TOKENS_LEN);
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(keys); i++) {
+		uint8_t *token = out + i * LINK_ADV_TOKEN_LEN;
+
+		if (keys[i] &&
+		    psa_mac_compute(keys[i], PSA_ALG_HMAC(PSA_ALG_SHA_256), token,
+				    LINK_ADV_TOKEN_NONCE_LEN, mac, sizeof(mac),
+				    &mac_len) == PSA_SUCCESS) {
+			memcpy(token + LINK_ADV_TOKEN_NONCE_LEN, mac, LINK_ADV_TOKEN_TAG_LEN);
+		}
+	}
+}
+
 /* ---- Session lifecycle ---- */
 
 void link_reset(void)
@@ -610,7 +682,7 @@ static bool handshake_msg1(const uint8_t *in, size_t in_len,
 		return false;
 	}
 
-	/* <- e, ee, s, es (+ 0x5A encrypted payload) */
+	/* <- e, ee, s, es (+ empty encrypted payload) */
 	if (!generate_x25519(&session.e_priv, e_pub) ||
 	    !ss_mix_hash(&session.ss, e_pub, LINK_KEY_LEN)) {
 		return false;
@@ -639,7 +711,7 @@ static bool handshake_msg1(const uint8_t *in, size_t in_len,
 		return false;
 	}
 
-	if (!ss_encrypt_and_hash(&session.ss, hs_payload, sizeof(hs_payload),
+	if (!ss_encrypt_and_hash(&session.ss, no_payload, 0,
 				 out + total, &payload_len)) {
 		return false;
 	}
@@ -670,7 +742,7 @@ static bool handshake_msg3(const uint8_t *in, size_t in_len)
 		return false;
 	}
 
-	/* -> s, se (+ dummy 0x5A or endorsement) */
+	/* -> s, se (+ empty payload or endorsement) */
 	if (!ss_decrypt_and_hash(&session.ss, in, static_ct, rs, &rs_len) ||
 	    rs_len != LINK_KEY_LEN || key_is_zero(rs)) {
 		return false;
@@ -692,11 +764,11 @@ static bool handshake_msg3(const uint8_t *in, size_t in_len)
 		return false;
 	}
 
-	/* Any proven key may hold a session; the dispatcher gates every command
-	 * by the key's privilege slot (an unknown key may only Pair). This is
-	 * what turns a mismatched pairing into an immediate, explicit error for
-	 * the client instead of a silent drop and a timeout. A verified
-	 * endorsement marks the session endorsed and does not change this.
+	/* Any proven key may hold a session. The dispatcher checks every
+	 * command against the key's slot, and an unknown key may only Pair. A
+	 * client with a mismatched pairing therefore gets an explicit error,
+	 * where a dropped frame would leave it to time out. An endorsement does
+	 * not change this.
 	 */
 
 	/* Split. First key = initiator->responder. */
@@ -722,12 +794,9 @@ static bool handshake_msg3(const uint8_t *in, size_t in_len)
 	return true;
 }
 
-/* A pinned client's abbreviated handshake (Noise IK): its message 1 both
- * proves the client's key and shows it already holds ours, and our reply
- * completes the session — one round trip instead of two, and this device's
- * static key never travels. A client whose pin is stale (this device was
- * wiped or rotated) fails the first decrypt and gets no reply, exactly like
- * any forged frame; its app surfaces the reset from the advertisement.
+/* Noise IK, for a pinned client. Its message 1 proves the client's key and
+ * shows it holds ours, and our reply completes the session in one round trip. A
+ * client with a stale pin fails the first decrypt and gets no reply.
  */
 static bool handshake_ik(const uint8_t *in, size_t in_len,
 			 uint8_t *out, size_t out_cap, size_t *out_len)
@@ -756,7 +825,7 @@ static bool handshake_ik(const uint8_t *in, size_t in_len,
 		return false;
 	}
 
-	/* -> e, es, s, ss (+ 0x5A encrypted payload) */
+	/* -> e, es, s, ss (+ empty encrypted payload) */
 	memcpy(re, in, LINK_KEY_LEN);
 	if (key_is_zero(re) || !ss_mix_hash(&session.ss, re, LINK_KEY_LEN)) {
 		return false;
@@ -789,12 +858,12 @@ static bool handshake_ik(const uint8_t *in, size_t in_len,
 
 	if (!ss_decrypt_and_hash(&session.ss,
 				 in + LINK_KEY_LEN + LINK_KEY_LEN + LINK_TAG_LEN,
-				 sizeof(hs_payload) + LINK_TAG_LEN, scratch, &scratch_len) ||
-	    scratch_len != sizeof(hs_payload) || scratch[0] != hs_payload[0]) {
+				 LINK_TAG_LEN, scratch, &scratch_len) ||
+	    scratch_len != 0) {
 		return false;
 	}
 
-	/* <- e, ee, se (+ 0x5A encrypted payload) */
+	/* <- e, ee, se (+ empty encrypted payload) */
 	if (!generate_x25519(&session.e_priv, e_pub) ||
 	    !ss_mix_hash(&session.ss, e_pub, LINK_KEY_LEN)) {
 		return false;
@@ -808,7 +877,7 @@ static bool handshake_ik(const uint8_t *in, size_t in_len,
 		return false;
 	}
 
-	if (!ss_encrypt_and_hash(&session.ss, hs_payload, sizeof(hs_payload),
+	if (!ss_encrypt_and_hash(&session.ss, no_payload, 0,
 				 out + total, &enc_len)) {
 		return false;
 	}
@@ -876,11 +945,9 @@ bool link_handshake(const uint8_t *in, size_t in_len,
 		}
 		break;
 	default:
-		/* Established: the only writer is the connected central, so a
-		 * fresh message 1 (either pattern's) is the client superseding
-		 * its own session (per-command sessions over a link the phone
-		 * stack kept alive). Anything else is treated like a forged
-		 * sealed frame — drop the session, do not start over.
+		/* Established. The only writer is the connected central, so a
+		 * new message 1 is the client replacing its own session. Any
+		 * other handshake frame drops the session.
 		 */
 		if (in_len == HS_MSG1_LEN || in_len == HS_IK_MSG1_LEN) {
 			LOG_INF("Handshake restart; superseding the established session");
@@ -948,6 +1015,27 @@ void link_confirm(enum link_privilege pressed)
 	k_sem_give(&pair_confirm);
 }
 
+/* The privilege of a button pressed before any Pair request, and when. */
+static atomic_t pair_early;
+static int64_t pair_early_at;
+
+void link_confirm_early(enum link_privilege pressed)
+{
+	pair_early_at = k_uptime_get();
+	atomic_set(&pair_early, pressed);
+}
+
+/* Takes the early press, so that it confirms one request at most. It counts
+ * when it was for the requested privilege and pairing mode has not run out.
+ */
+static bool pair_confirmed_early(enum link_privilege privilege)
+{
+	enum link_privilege pressed = (enum link_privilege)atomic_set(&pair_early, LINK_PRIV_NONE);
+
+	return pressed == privilege &&
+	       (k_uptime_get() - pair_early_at) < VERDIGRIS_PAIRING_MODE_SECONDS * MSEC_PER_SEC;
+}
+
 enum link_pair_result link_pair(enum link_privilege privilege)
 {
 	uint8_t to_pin[LINK_KEY_LEN];
@@ -973,35 +1061,44 @@ enum link_pair_result link_pair(enum link_privilege privilege)
 		return LINK_PAIR_LOCKED;
 	}
 
-	/* Ceremony-made pins are replaceable: matching confirmation is the
-	 * possession proof. Same key re-confirming is a no-op pin.
+	/* A pin made by the ceremony can be replaced by another ceremony. The
+	 * same key confirming again changes nothing.
 	 */
 	if (*have_slot && memcmp(slot, to_pin, LINK_KEY_LEN) != 0) {
 		LOG_INF("Pair(%s): replacing the existing occupant",
 			high ? "high" : "low");
 	}
 
-	k_sem_reset(&pair_confirm);
-	atomic_set(&pair_btn_ok, 0);
-	atomic_set(&pair_armed, high ? LINK_PRIV_HIGH : LINK_PRIV_LOW);
-	LOG_INF("Pairing window open (%s privilege)", high ? "HIGH" : "low");
-	pairing_ui_window_begin(privilege);
+	if (pair_confirmed_early(privilege)) {
+		/* The button was pressed before the request, so there is
+		 * nothing to wait for.
+		 */
+		LOG_INF("Pair(%s): confirmed by the earlier button press", high ? "high" : "low");
+		confirmed = true;
+		matched = true;
+	} else {
+		k_sem_reset(&pair_confirm);
+		atomic_set(&pair_btn_ok, 0);
+		atomic_set(&pair_armed, high ? LINK_PRIV_HIGH : LINK_PRIV_LOW);
+		LOG_INF("Pairing window open (%s privilege)", high ? "HIGH" : "low");
+		pairing_ui_window_begin(privilege);
 
-	for (int slice = 0; slice < PAIR_WINDOW_SECONDS * 4; slice++) {
-		pairing_ui_window_tick(slice, high);
-		if (k_sem_take(&pair_confirm, K_MSEC(250)) == 0) {
-			confirmed = true;
-			break;
+		for (int slice = 0; slice < PAIR_WINDOW_SECONDS * 4; slice++) {
+			pairing_ui_window_tick(slice, high);
+			if (k_sem_take(&pair_confirm, K_MSEC(250)) == 0) {
+				confirmed = true;
+				break;
+			}
+			if (session.phase != HS_ESTABLISHED) {
+				break;
+			}
 		}
-		if (session.phase != HS_ESTABLISHED) {
-			break;
-		}
+
+		matched = atomic_get(&pair_btn_ok) != 0;
+
+		atomic_set(&pair_armed, 0);
+		pairing_ui_window_end();
 	}
-
-	matched = atomic_get(&pair_btn_ok) != 0;
-
-	atomic_set(&pair_armed, 0);
-	pairing_ui_window_end();
 
 	if (!confirmed || session.phase != HS_ESTABLISHED) {
 		LOG_WRN("Pairing window expired unconfirmed");
@@ -1017,6 +1114,8 @@ enum link_pair_result link_pair(enum link_privilege privilege)
 	memcpy(slot, to_pin, LINK_KEY_LEN);
 	*have_slot = true;
 	store_save(high ? "vg/pin_hi" : "vg/pin_lo", slot, LINK_KEY_LEN);
+	adv_keys_refresh();
+	verdigris_set_pairing_mode(false);
 	verdigris_set_secured(secured_flags());
 	LOG_INF("Paired: client key pinned (%s privilege)", high ? "HIGH" : "low");
 	return LINK_PAIR_OK;
@@ -1054,6 +1153,7 @@ bool link_unpair_slot(enum link_privilege privilege)
 		return true; /* nothing pinned: an idempotent no-op */
 	}
 
+	adv_keys_refresh();
 	verdigris_set_secured(secured_flags());
 	LOG_INF("Unpaired: %s slot cleared", privilege == LINK_PRIV_HIGH ? "high" : "low");
 	return true;
@@ -1061,8 +1161,8 @@ bool link_unpair_slot(enum link_privilege privilege)
 
 void link_clear_slot(enum link_privilege privilege)
 {
-	/* Possession (USB shell or button hold): the lock falls first so the
-	 * slot clear goes through.
+	/* Done with the kit in hand (USB shell or button hold). The lock is
+	 * cleared first so that the slot clear succeeds.
 	 */
 	if (privilege == LINK_PRIV_ENROLL) {
 		if (have_pin_en) {
@@ -1142,6 +1242,7 @@ bool link_set_pin(enum link_privilege privilege, const uint8_t key[LINK_KEY_LEN]
 	}
 	store_save(high ? "vg/pin_hi" : "vg/pin_lo", key, LINK_KEY_LEN);
 	store_save(high ? "vg/lock_hi" : "vg/lock_lo", &usb, 1);
+	adv_keys_refresh();
 	verdigris_set_secured(secured_flags());
 	LOG_INF("Provisioned: client key pinned over USB (%s privilege)",
 		high ? "HIGH" : "low");
@@ -1168,6 +1269,8 @@ bool link_enroll(const uint8_t key[LINK_KEY_LEN])
 	lock_lo = LOCK_ENROLLED;
 	store_save("vg/pin_lo", pin_lo, LINK_KEY_LEN);
 	store_save("vg/lock_lo", &enrolled, 1);
+	adv_keys_refresh();
+	verdigris_set_pairing_mode(false);
 	verdigris_set_secured(secured_flags());
 	LOG_INF("Enrolled: client key pinned (low privilege)");
 	return true;
@@ -1450,6 +1553,8 @@ bool link_keygen(bool force)
 	memset(priv, 0, sizeof(priv));
 	have_identity = true;
 	store_save("vg/sk", static_priv, LINK_KEY_LEN);
+	adv_keys_refresh();
+	verdigris_set_secured(secured_flags());
 	LOG_INF("Rotated the device identity; pinned phones will fail the pin check next session");
 	return true;
 }
@@ -1491,6 +1596,7 @@ void link_init(void)
 		derive_public_key();
 	}
 
+	adv_keys_refresh();
 	verdigris_set_secured(secured_flags());
 	LOG_INF("Link security ready; pub=%02X%02X%02X%02X... paired lo=%s hi=%s ca=%s",
 		static_pub[0], static_pub[1], static_pub[2], static_pub[3],

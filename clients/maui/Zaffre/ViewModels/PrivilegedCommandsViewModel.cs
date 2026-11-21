@@ -20,60 +20,67 @@ namespace Zaffre.ViewModels;
 
 /// <summary>
 /// Commands issued under one pairing role. The Low and High pages share this
-/// shape; the device is the authority on what each role may actually do —
-/// a denied command shows the device's own PERMISSION_DENIED verdict, which
-/// is the point of the low-privilege Echo demo.
+/// view model. The device decides what each role may do, and a refused command
+/// shows the device's PERMISSION_DENIED answer.
 /// </summary>
 public abstract class PrivilegedCommandsViewModel : ViewModelBase
 {
-    private readonly ICommandService _commands;
-    private readonly INoiseCredentialService _pairing;
-    private readonly DeviceSelection _selection;
+    private readonly ICommandService _commandService;
+    private readonly INoiseCredentialService _noiseCredentialService;
+    private readonly SelectedDevice _selectedDevice;
     private readonly ILogger _logger;
     private readonly ObservableAsPropertyHelper<bool> _canRun;
     private readonly ObservableAsPropertyHelper<bool> _isPaired;
     private readonly ObservableAsPropertyHelper<CredentialOrigin> _credentialOrigin;
-    private readonly ObservableAsPropertyHelper<bool> _deviceSecured;
     private readonly ObservableAsPropertyHelper<string> _pairingStatus;
     private readonly ObservableAsPropertyHelper<string> _deviceName;
 
     private string _echoInput = "Hello, Verdigris!";
     private string _provisionInput = string.Empty;
     private readonly IToasts _toasts;
-    private readonly IQrScanService _qrScanner;
+    private readonly IQrScanService _qrScanService;
     private bool? _ledOn;
     private string _serialInput = RandomSerial();
     private string _pairResult = string.Empty;
+    private string _pairPrompt = string.Empty;
     private bool _isBusy;
+
+    /// <summary>How long the device waits for its button after a Pair request.</summary>
+    private const int PairWindowSeconds = 30;
 
     protected PrivilegedCommandsViewModel(
         PairingRole role,
-        ICommandService commands,
-        IDiagnosticsService diagnostics,
-        INoiseCredentialService pairing,
-        IScanner scanner,
-        DeviceSelection selection,
+        ICommandService commandService,
+        IDiagnosticsService diagnosticsService,
+        INoiseCredentialService noiseCredentialService,
+        SelectedDevice selectedDevice,
         IToasts toasts,
-        IQrScanService qrScanner,
+        IQrScanService qrScanService,
         ILogger logger)
     {
         Role = role;
-        _commands = commands;
+        _commandService = commandService;
         _toasts = toasts;
-        _qrScanner = qrScanner;
-        _pairing = pairing;
-        _selection = selection;
+        _qrScanService = qrScanService;
+        _noiseCredentialService = noiseCredentialService;
+        _selectedDevice = selectedDevice;
         _logger = logger;
 
         // Loads persisted pairing state into the service's stream.
-        _ = _pairing.InitializeAsync();
+        _ = _noiseCredentialService.InitializeAsync();
 
-        var loopIdle = diagnostics
+        var loopIdle = diagnosticsService
             .Select(s => !s.IsRunning)
             .DistinctUntilChanged();
 
-        var currentDevice = _selection.WhenAnyValue(x => x.Current);
-        var hasDevice = currentDevice.Select(d => d is not null);
+        var selectedState = _selectedDevice.WhenAnyValue(x => x.State);
+
+        // This page's pairing with the selected device.
+        var roleState = _noiseCredentialService
+            .CombineLatest(selectedState, (credentials, selected) => credentials.For(selected.Id, role));
+
+        // The buttons are disabled only when no device is selected.
+        var hasDevice = selectedState.Select(s => s.Id is not null);
 
         // One operation at a time: while any command is in flight, every
         // button is disabled so the UI state is never ambiguous.
@@ -85,36 +92,10 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
             .ToProperty(this, x => x.CanRun)
             .DisposeWith(Disposables);
 
-        var deviceName = currentDevice
-            .Select(current => current is null
-                ? Observable.Return(string.Empty)
-                : scanner
-                    .Where(s => s.Advertisement.Id == current.Id)
-                    .Select(s => s.Advertisement.LocalName)
-                    .StartWith(current.LocalName))
-            .Switch();
-
-        _deviceName = deviceName
-            .ToProperty(this, x => x.DeviceName)
+        _deviceName = selectedState
+            .Select(s => s.Name ?? string.Empty)
+            .ToProperty(this, x => x.DeviceName, _selectedDevice.State.Name ?? string.Empty)
             .DisposeWith(Disposables);
-
-        // The selected device's advertised security state (any slot), kept current.
-        var deviceSecured = currentDevice
-            .Select(current => current is null
-                ? Observable.Return(false)
-                : scanner
-                    .Where(s => s.Advertisement.Id == current.Id)
-                    .Select(s => s.Advertisement.IsSecured)
-                    .StartWith(current.IsSecured))
-            .Switch()
-            .DistinctUntilChanged();
-
-        _deviceSecured = deviceSecured
-            .ToProperty(this, x => x.DeviceSecured)
-            .DisposeWith(Disposables);
-
-        var roleState = _pairing
-            .Select(profiles => profiles.For(role));
 
         _isPaired = roleState
             .Select(p => p.IsPaired)
@@ -127,12 +108,9 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
             .DisposeWith(Disposables);
 
         _pairingStatus = roleState
-            .CombineLatest(deviceSecured, (p, secured) => (p.IsPaired, secured) switch
-            {
-                (true, true) => "Sessions are encrypted.",
-                (true, false) => $"Paired ({RoleName(role)}){WithName(p.DeviceName)}, but the device reports no pairings. It may have been reset; unpair to start over.",
-                (false, _) => $"Not paired ({RoleName(role)}). Pair to run this page's commands",
-            })
+            .Select(p => p.IsPaired
+                ? "Sessions with this device are encrypted and authenticated."
+                : $"Not paired ({RoleName(role)}). Pair to run this page's commands")
             .ToProperty(this, x => x.PairingStatus)
             .DisposeWith(Disposables);
 
@@ -175,21 +153,24 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
     /// <summary>How the role's credential was obtained; meaningful only while <see cref="IsPaired"/>.</summary>
     public CredentialOrigin CredentialOrigin => _credentialOrigin.Value;
 
-    /// <summary>What the selected device advertises: any pairing slot pinned.</summary>
-    public bool DeviceSecured => _deviceSecured.Value;
-
     public string DeviceName => _deviceName.Value;
 
     public string PairingStatus => _pairingStatus.Value;
 
     public string PairResult { get => _pairResult; private set => this.RaiseAndSetIfChanged(ref _pairResult, value); }
 
+    /// <summary>
+    /// What the user has to do on the device to finish a pairing. Set only
+    /// while the device is waiting for its button.
+    /// </summary>
+    public string PairPrompt { get => _pairPrompt; private set => this.RaiseAndSetIfChanged(ref _pairPrompt, value); }
+
     public string EchoInput { get => _echoInput; set => this.RaiseAndSetIfChanged(ref _echoInput, value); }
 
     /// <summary>Pasted SGNK1 payload for the USB-provisioned Noise credential path.</summary>
     public string ProvisionInput { get => _provisionInput; set => this.RaiseAndSetIfChanged(ref _provisionInput, value); }
 
-    public bool CanScan => _qrScanner.IsSupported;
+    public bool CanScan => _qrScanService.IsSupported;
 
     /// <summary>Transient text every command's result line shows while the command runs.</summary>
     public const string WorkingText = "Working…";
@@ -224,12 +205,10 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
 
     private static string RoleName(PairingRole role) => role == PairingRole.High ? "high" : "low";
 
-    private static string WithName(string? name) => name is { Length: > 0 } ? $" with '{name}'" : string.Empty;
-
     private Task RunEcho() => RunToasting(
         async ad =>
         {
-            var echoed = await _commands.Echo(ad, Role, Encoding.UTF8.GetBytes(EchoInput));
+            var echoed = await _commandService.Echo(ad, Role, Encoding.UTF8.GetBytes(EchoInput));
             return Encoding.UTF8.GetString(echoed);
         });
 
@@ -237,7 +216,7 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
     private Task RunGetLed() => Run(
         async ad =>
         {
-            LedOn = await _commands.GetLed(ad, Role);
+            LedOn = await _commandService.GetLed(ad, Role);
             return string.Empty;
         },
         _ => { });
@@ -245,13 +224,18 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
     private Task RunSetLed(bool on) => Run(
         async ad =>
         {
-            LedOn = await _commands.SetLed(ad, Role, on);
+            LedOn = await _commandService.SetLed(ad, Role, on);
             return string.Empty;
         },
         _ => { });
 
     private Task RunGetSerialNumber() => RunToasting(
-        async ad => $"Advertising as '{await _commands.GetSerialNumber(ad, Role)}'");
+        async ad =>
+        {
+            var name = await _commandService.GetSerialNumber(ad, Role);
+            await _noiseCredentialService.RememberDeviceName(ad.Id, BlueConnectConstants.DisplayName(name));
+            return $"Serial number {name}";
+        });
 
     private Task RunSetSerialNumber()
     {
@@ -264,14 +248,15 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
         return RunToasting(
             async ad =>
             {
-                var name = await _commands.SetSerialNumber(ad, Role, serialNumber);
+                var name = await _commandService.SetSerialNumber(ad, Role, serialNumber);
+                await _noiseCredentialService.RememberDeviceName(ad.Id, BlueConnectConstants.DisplayName(name));
                 // The write stuck; offer a fresh value for the next one.
                 SerialInput = RandomSerial();
-                return $"Now advertising as '{name}'";
+                return $"Serial number is now {name}";
             });
     }
 
-    /// <summary>Run a command whose response is shown as an info toast rather than card text.</summary>
+    /// <summary>Run a command whose response is shown as a toast.</summary>
     private Task RunToasting(Func<IAdvertisement, Task<string>> command) => Run(
         command,
         r =>
@@ -287,29 +272,57 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
     private Task RunPair() => Run(
         async ad =>
         {
-            PairResult = ConfirmPrompt(timeout: false);
+            IDisposable? countdown = null;
             try
             {
-                await _pairing.Pair(ad, Role);
+                // The scanner lists the device under a new id once it is
+                // paired, and the selection moves to that id.
+                var id = await _noiseCredentialService.Pair(ad, Role, () => countdown = StartPairPrompt());
+                _selectedDevice.Select(id, ad.LocalName);
                 // Success needs no extra line: the status above now says it.
                 return string.Empty;
             }
             catch (StonyGrey.BlueConnect.Verdigris.VerdigrisException ex)
                 when (ex.Status == StonyGrey.BlueConnect.Verdigris.Protocol.Status.Unauthenticated)
             {
-                return string.IsNullOrEmpty(ex.Detail)
-                    ? ConfirmPrompt(timeout: true)
-                    : $"Pairing not confirmed: {ex.Detail}";
+                // The device says why in its own words: the button was not
+                // pressed in time, or the other tier's button was pressed.
+                var reason = string.IsNullOrEmpty(ex.Detail)
+                    ? "Pairing was not confirmed on the device"
+                    : char.ToUpperInvariant(ex.Detail[0]) + ex.Detail[1..].TrimEnd('.');
+                return $"{reason}. Select Pair to try again, and press {ConfirmButton} on the device.";
+            }
+            finally
+            {
+                countdown?.Dispose();
+                PairPrompt = string.Empty;
             }
         },
         r => PairResult = r);
 
+    /// <summary>
+    /// Shows the prompt to press the button, counting down the time the
+    /// device waits for it.
+    /// </summary>
+    private IDisposable StartPairPrompt()
+    {
+        var until = DateTimeOffset.Now + TimeSpan.FromSeconds(PairWindowSeconds);
+        return Observable
+            .Interval(TimeSpan.FromMilliseconds(500))
+            .StartWith(0L)
+            .Subscribe(_ =>
+            {
+                var left = Math.Max(0, (int)Math.Ceiling((until - DateTimeOffset.Now).TotalSeconds));
+                PairPrompt = $"Press {ConfirmButton} on the device now ({left} s)";
+            });
+    }
+
     private Task RunScanProvisioned() => RunCredential(async () =>
     {
-        var text = await _qrScanner.ScanAsync();
+        var text = await _qrScanService.ScanAsync();
         if (text is null)
         {
-            // Cancelled — nothing to report.
+            // Cancelled. Nothing to report.
             return;
         }
 
@@ -341,13 +354,8 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
                 return false;
             }
 
-            if (_selection.Current is not { } advertisement)
-            {
-                _toasts.Error("Select the device first.");
-                return false;
-            }
-
-            await _pairing.Enroll(advertisement, enrollment!);
+            var device = await _selectedDevice.Find();
+            _selectedDevice.Select(await _noiseCredentialService.Enroll(device, enrollment!), device.LocalName);
             return true;
         }
 
@@ -365,7 +373,8 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
             return false;
         }
 
-        await _pairing.StorePayload(Role, payload);
+        // The credential names its device, which becomes the selected one.
+        _selectedDevice.Select(await _noiseCredentialService.StorePayload(Role, payload), payload.DeviceName ?? string.Empty);
         return true;
     }
 
@@ -387,39 +396,31 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
         }
     }
 
-    private string ConfirmPrompt(bool timeout)
-    {
-        var button = Role == PairingRole.High ? "Button 3" : "Button 2";
-        return timeout
-            ? $"Pairing not confirmed. Press {button} on the device within 30 seconds and try again."
-            : $"Press {button} on the device to confirm…";
-    }
-
-    private Task RunUnpair() => Run(
-        async ad =>
+    private Task RunUnpair() => RunCore(
+        async () =>
         {
-            await _pairing.Unpair(ad, Role);
+            // The service finds the device itself, and clears the local
+            // pairing even when the device is not there to be told.
+            await _noiseCredentialService.Unpair(_selectedDevice.State.Id ?? string.Empty, Role);
             // Success needs no extra line: the status above now says it.
             return string.Empty;
         },
         r => PairResult = r);
 
-    private async Task Run(Func<IAdvertisement, Task<string>> command, Action<string> setResult)
-    {
-        if (_selection.Current is not { } advertisement)
-        {
-            return;
-        }
+    private Task Run(Func<IAdvertisement, Task<string>> command, Action<string> setResult)
+        => RunCore(async () => await command(await _selectedDevice.Find()), setResult);
 
+    private async Task RunCore(Func<Task<string>> command, Action<string> setResult)
+    {
         IsBusy = true;
         try
         {
             setResult(WorkingText);
-            setResult(await command(advertisement));
+            setResult(await command());
         }
         catch (Exception ex)
         {
-            _logger.Here().LogWarning(ex, "Verdigris command failed against '{Device}'.", advertisement.LocalName);
+            _logger.Here().LogWarning(ex, "Verdigris command failed ({Role}).", Role);
             setResult(string.Empty);
             _toasts.Error(ex.Message);
         }
@@ -433,15 +434,14 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
 public sealed class LowPrivilegeCommandsViewModel : PrivilegedCommandsViewModel
 {
     public LowPrivilegeCommandsViewModel(
-        ICommandService commands,
-        IDiagnosticsService diagnostics,
-        INoiseCredentialService pairing,
-        IScanner scanner,
-        DeviceSelection selection,
+        ICommandService commandService,
+        IDiagnosticsService diagnosticsService,
+        INoiseCredentialService noiseCredentialService,
+        SelectedDevice selectedDevice,
         IToasts toasts,
-        IQrScanService qrScanner,
+        IQrScanService qrScanService,
         ILogger<LowPrivilegeCommandsViewModel> logger)
-        : base(PairingRole.Low, commands, diagnostics, pairing, scanner, selection, toasts, qrScanner, logger)
+        : base(PairingRole.Low, commandService, diagnosticsService, noiseCredentialService, selectedDevice, toasts, qrScanService, logger)
     {
     }
 }
@@ -449,15 +449,14 @@ public sealed class LowPrivilegeCommandsViewModel : PrivilegedCommandsViewModel
 public sealed class HighPrivilegeCommandsViewModel : PrivilegedCommandsViewModel
 {
     public HighPrivilegeCommandsViewModel(
-        ICommandService commands,
-        IDiagnosticsService diagnostics,
-        INoiseCredentialService pairing,
-        IScanner scanner,
-        DeviceSelection selection,
+        ICommandService commandService,
+        IDiagnosticsService diagnosticsService,
+        INoiseCredentialService noiseCredentialService,
+        SelectedDevice selectedDevice,
         IToasts toasts,
-        IQrScanService qrScanner,
+        IQrScanService qrScanService,
         ILogger<HighPrivilegeCommandsViewModel> logger)
-        : base(PairingRole.High, commands, diagnostics, pairing, scanner, selection, toasts, qrScanner, logger)
+        : base(PairingRole.High, commandService, diagnosticsService, noiseCredentialService, selectedDevice, toasts, qrScanService, logger)
     {
     }
 }

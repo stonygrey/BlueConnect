@@ -14,11 +14,9 @@ using JavaUuid = Java.Util.UUID;
 namespace StonyGrey.BlueConnect.Droid;
 
 /// <summary>
-/// Android-backed peripheral bound to the GATT service and characteristics
-/// in <see cref="BlueConnectOptions"/>. The device is re-acquired from the
-/// adapter by MAC at connect time (nothing from the scan is retained), and
-/// the GATT flow is: connect, request MTU, discover services, subscribe TX
-/// notifications via the CCCD.
+/// Android peripheral. The device is looked up from the adapter by address at
+/// connect time. The GATT flow is connect, request MTU, discover services, and
+/// subscribe to TX notifications.
 /// </summary>
 public class Peripheral : PeripheralBase
 {
@@ -59,8 +57,11 @@ public class Peripheral : PeripheralBase
         var manager = Android.App.Application.Context.GetSystemService(Context.BluetoothService) as BluetoothManager;
         var adapter = manager?.Adapter
             ?? throw new BleTransportException("Bluetooth is unavailable.");
-        using var device = adapter.GetRemoteDevice(Advertisement.Id)
-            ?? throw new BleTransportException($"'{Advertisement.Id}' is not a valid device address.");
+        // The address is read for each attempt, because a recognized device
+        // may have changed address since the last one.
+        var address = Advertisement.PlatformId;
+        using var device = adapter.GetRemoteDevice(address)
+            ?? throw new BleTransportException($"'{address}' is not a valid device address.");
 
         _connectTcs = NewTcs();
         _gatt = device.ConnectGatt(Android.App.Application.Context, autoConnect: false, _callback, Android.Bluetooth.BluetoothTransports.Le)
@@ -179,7 +180,7 @@ public class Peripheral : PeripheralBase
             }
             catch (Exception ex)
             {
-                // The adapter may already be off — a real radio event, not race noise.
+                // The adapter may already be off.
                 Logger.Here().LogInformation(ex, "Disconnecting '{Device}' during abort failed.", Advertisement.LocalName);
             }
 

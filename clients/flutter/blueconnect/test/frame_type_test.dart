@@ -21,10 +21,10 @@ void main() {
 
   test('handshake lengths match the wire format', () {
     expect(SecureLink.handshakeMessage1Length, 32);
-    expect(SecureLink.handshakeMessage2Length, 97);
-    expect(SecureLink.handshakeMessage3Length, 65);
-    expect(SecureLink.ikHandshakeMessage1Length, 97);
-    expect(SecureLink.ikHandshakeMessage2Length, 49);
+    expect(SecureLink.handshakeMessage2Length, 96);
+    expect(SecureLink.handshakeMessage3Length, 64);
+    expect(SecureLink.ikHandshakeMessage1Length, 96);
+    expect(SecureLink.ikHandshakeMessage2Length, 48);
     expect(VerdigrisPeripheral.maxEncodedRequest, 2287);
   });
 

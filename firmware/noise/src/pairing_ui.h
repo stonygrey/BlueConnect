@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* Button 3 / LED 3 = low, Button 4 / LED 4 = high. Hold Button 4 5 s unpairs.
- * Serial `vg` is the same possession proof.
+/* Button 2 and LED2 are low, Button 3 and LED3 are high, in nRF54L15-DK
+ * numbering. Holding Button 3 for 5 s unpairs. The `vg` shell commands do the
+ * same over USB.
  */
 #ifndef PAIRING_UI_H_
 #define PAIRING_UI_H_

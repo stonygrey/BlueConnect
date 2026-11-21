@@ -3,9 +3,14 @@
 @typeparam TViewModel where TViewModel : PrivilegedCommandsViewModel
 @inherits ReactiveComponentBase<TViewModel>
 
+@* The bar on the left of a card is blue when this tab's tier may run the
+   card's commands, and red when the device will refuse them. Reading and
+   writing the serial number need the high tier. Echo needs the low tier,
+   which the high tier includes. *@
+
 <MudGrid Spacing="3">
     <MudItem xs="12">
-        <MudCard Outlined="true" Style="border-left: 4px solid #0014A8;">
+        <MudCard Outlined="true" Style="@(ViewModel!.ShowWriteCommands ? Permitted : Refused)">
             <MudCardContent>
                 <MudText Typo="Typo.subtitle2" Class="mb-2">Serial Number</MudText>
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
@@ -25,13 +30,13 @@
         </MudCard>
     </MudItem>
 
+    @* The LED card is switched off for now. Its handlers below are kept.
     <MudItem xs="12">
         <MudCard Outlined="true" Style="border-left: 4px solid #0014A8;">
             <MudCardContent>
                 <MudText Typo="Typo.subtitle2" Class="mb-2">LED 1</MudText>
                 <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.Center" Spacing="5">
                     <div class="vg-led-housing">
-                        @* The LED is the control: tap to read it if unread, toggle it if known. *@
                         <div class="@LedClass" role="button" tabindex="0" aria-label="@LedLabel" title="@LedLabel"
                              @onclick="@(() => ClickOnce(TapLed))">
                             @if (ViewModel!.LedOn is null)
@@ -47,9 +52,10 @@
             </MudCardContent>
         </MudCard>
     </MudItem>
+    *@
 
     <MudItem xs="12">
-        <MudCard Outlined="true" Style="@(ViewModel!.ShowWriteCommands ? "border-left: 4px solid #0014A8;" : "border-left: 4px solid #C62828;")">
+        <MudCard Outlined="true" Style="@Permitted">
             <MudCardContent>
                 <MudText Typo="Typo.subtitle2" Class="mb-2">Echo</MudText>
                 <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
@@ -66,6 +72,10 @@
 </MudGrid>
 
 @code {
+    private const string Permitted = "border-left: 4px solid #0014A8;";
+
+    private const string Refused = "border-left: 4px solid #C62828;";
+
     // One named handler per control: ClickOnce keys its single-flight guard on
     // the handler method, so each is guarded independently.
     private Task Echo() => ViewModel!.EchoCommand.Execute().ToTask();

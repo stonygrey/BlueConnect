@@ -8,12 +8,10 @@ using StonyGrey.BlueConnect.Secure;
 namespace StonyGrey.BlueConnect.Provision;
 
 /// <summary>
-/// The factory flow for enrollment: generate an enrollment key, pin its public
-/// half into the device's enrollment slot over the serial shell, read the
-/// device's public key back, and emit the kit QR. A phone that scans it
-/// enrolls its own key into the device's low slot (displacing any earlier
-/// phone) and discards the enrollment key. The card proves possession of
-/// the kit; it is not the phone's identity.
+/// The enrollment flow: generate an enrollment key, pin its public half into
+/// the device's enrollment slot over the serial shell, read the device's public
+/// key back, and print the kit QR. A phone that scans it enrolls its own key
+/// into the low slot and discards the enrollment key.
 /// </summary>
 internal static class NoiseEnrollProvision
 {

@@ -8,9 +8,11 @@ import { ReceiveQueue } from '../core/receiveQueue';
 
 export const pipeAdvertisement: Advertisement = {
   id: 'pipe',
+  platformId: 'pipe',
   localName: 'pipe',
   isConnectable: true,
   isSecured: false,
+  identityTokens: new Uint8Array(0),
   rssi: { valueDbm: -50, minDbm: -50, maxDbm: -50 },
   timestamp: Date.now(),
 };

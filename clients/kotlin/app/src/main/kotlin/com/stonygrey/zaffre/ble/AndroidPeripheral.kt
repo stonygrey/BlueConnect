@@ -34,18 +34,24 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * One GATT connection through `BluetoothGatt`. Each asynchronous step parks a
- * [CompletableDeferred] that the matching callback completes. Only the API 33
- * overloads are used, because the app supports Android 14 and later. No
- * bonding, no connection priority request, no cache refresh.
+ * One GATT connection through `BluetoothGatt`. Each asynchronous step waits on
+ * a [CompletableDeferred] that the matching callback completes. Only the API 33
+ * overloads are used, because the app supports Android 14 and later.
  */
 class AndroidPeripheral(
     private val context: Context,
     private val scanner: AndroidScanner,
     private val adapter: BluetoothAdapter,
-    override val advertisement: Advertisement,
+    /** The advertisement this peripheral was created from. */
+    private val initial: Advertisement,
     private val options: BlueConnectOptions,
 ) : BlePeripheral {
+    /**
+     * The device's latest advertisement. Once the scanner has dropped the
+     * device, it is the advertisement this peripheral was created from.
+     */
+    override val advertisement: Advertisement get() = scanner.current(initial.id) ?: initial
+
     private enum class Slot { CONNECT, DISCONNECT, MTU, SERVICES, SUBSCRIBE, WRITE }
 
     private val serviceUuid = UUID.fromString(options.serviceUuid)
@@ -82,7 +88,7 @@ class AndroidPeripheral(
             options,
             advertisement.localName,
             isPresent = {
-                val seen = scanner.lastSeen(advertisement.id)
+                val seen = scanner.lastSeen(initial.id)
                 seen != null && System.currentTimeMillis() - seen <= BlueConnectConstants.SCANNER_EXPIRATION.inWholeMilliseconds
             },
             attempt = ::connectOnce,
@@ -90,7 +96,14 @@ class AndroidPeripheral(
     }
 
     private suspend fun connectOnce(timeout: Duration) {
-        scanner.register(advertisement.id)
+        // The device changes address from time to time and does not advertise
+        // while connected, so an old advertisement may hold an address it has
+        // left. The attempt waits a moment to hear the device again, then goes
+        // ahead with the address it has.
+        if (scanner.isScanning) {
+            scanner.seenSince(initial.id, System.currentTimeMillis() - HEARD_WITHIN.inWholeMilliseconds, WAIT_TO_BE_HEARD)
+        }
+        scanner.register(initial.id)
         try {
             withTimeoutOrNull(timeout) { connectCore() }
                 ?: throw BleTimeoutException("Connecting to '${advertisement.localName}' timed out after ${timeout.inWholeSeconds}s.")
@@ -106,7 +119,9 @@ class AndroidPeripheral(
     }
 
     private suspend fun connectCore() {
-        val device = adapter.getRemoteDevice(advertisement.id)
+        // A recognized device keeps its id when it changes address, so the
+        // address is read for each attempt.
+        val device = adapter.getRemoteDevice(advertisement.platformId)
         val connect = newWaiter(Slot.CONNECT)
         gattClosed.set(false)
         gatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
@@ -180,7 +195,7 @@ class AndroidPeripheral(
             abortConnect()
         }
         closeGatt()
-        scanner.unregister(advertisement.id)
+        scanner.unregister(initial.id)
         received.close()
     }
 
@@ -209,6 +224,16 @@ class AndroidPeripheral(
     private fun resume(slot: Slot, error: Throwable?) {
         val waiter = synchronized(lock) { waiters.remove(slot) } ?: return
         if (error == null) waiter.complete(Unit) else waiter.completeExceptionally(error)
+    }
+
+    private companion object {
+        /**
+         * How recent the last advertisement must be for a connect to start at
+         * once, and how long a connect waits to hear the device otherwise. Both
+         * values were found by trial.
+         */
+        val HEARD_WITHIN = 2.seconds
+        val WAIT_TO_BE_HEARD = 3.seconds
     }
 
     private val callback = object : BluetoothGattCallback() {

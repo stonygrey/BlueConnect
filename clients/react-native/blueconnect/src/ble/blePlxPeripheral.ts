@@ -29,12 +29,33 @@ export class BlePlxPeripheral implements BlePeripheral {
   private connected = false;
   private closed = false;
   private payloadMtu = 0;
+  /** The platform id of the current or the last connect attempt. */
+  private target: string;
 
+  /**
+   * How recent the last advertisement must be for a connect to start at once,
+   * and how long a connect waits to hear the device otherwise. Both values were
+   * found by trial.
+   */
+  private static readonly heardWithinMs = 2_000;
+  private static readonly waitToBeHeardMs = 3_000;
+
+  /** `initial` is the advertisement this peripheral was created from. */
   constructor(
     private readonly scanner: BlePlxScanner,
-    readonly advertisement: Advertisement,
+    private readonly initial: Advertisement,
     private readonly options: BlueConnectOptions
-  ) {}
+  ) {
+    this.target = initial.platformId;
+  }
+
+  /**
+   * The device's latest advertisement. Once the scanner has dropped the
+   * device, it is the advertisement this peripheral was created from.
+   */
+  get advertisement(): Advertisement {
+    return this.scanner.current(this.initial.id) ?? this.initial;
+  }
 
   get isConnected(): boolean {
     return this.connected;
@@ -59,7 +80,7 @@ export class BlePlxPeripheral implements BlePeripheral {
       this.options,
       this.advertisement.localName,
       () => {
-        const seen = this.scanner.lastSeen(this.advertisement.id);
+        const seen = this.scanner.lastSeen(this.initial.id);
         return seen !== null && Date.now() - seen <= BlueConnectConstants.scannerExpirationMs;
       },
       (timeoutMs) => this.connectOnce(timeoutMs)
@@ -67,7 +88,17 @@ export class BlePlxPeripheral implements BlePeripheral {
   }
 
   private async connectOnce(timeoutMs: number): Promise<void> {
-    this.scanner.register(this.advertisement.id);
+    // The device changes address from time to time and does not advertise while
+    // connected, so an old advertisement may hold an address it has left. The
+    // attempt waits a moment to hear the device again, then goes ahead with the
+    // address it has.
+    if (this.scanner.isScanning) {
+      await this.scanner.seenSince(this.initial.id, Date.now() - BlePlxPeripheral.heardWithinMs, BlePlxPeripheral.waitToBeHeardMs);
+    }
+    // A recognized device keeps its id when it changes address, so the
+    // platform id is read for each attempt.
+    this.target = this.advertisement.platformId;
+    this.scanner.register(this.initial.id);
     try {
       await withTimeout(this.connectCore(), timeoutMs);
       this.connected = true;
@@ -83,8 +114,7 @@ export class BlePlxPeripheral implements BlePeripheral {
 
   private async connectCore(): Promise<void> {
     const manager = this.scanner.manager;
-    const id = this.advertisement.id;
-    let device = await manager.connectToDevice(id, { timeout: this.options.connectTimeoutMs });
+    let device = await manager.connectToDevice(this.target, { timeout: this.options.connectTimeoutMs });
     this.device = device;
     this.disconnection?.remove();
     this.disconnection = device.onDisconnected(() => {
@@ -127,7 +157,7 @@ export class BlePlxPeripheral implements BlePeripheral {
 
   async disconnect(): Promise<void> {
     if (!this.connected) return;
-    await this.scanner.manager.cancelDeviceConnection(this.advertisement.id);
+    await this.scanner.manager.cancelDeviceConnection(this.target);
     this.connected = false;
     this.emit('disconnected');
   }
@@ -164,14 +194,14 @@ export class BlePlxPeripheral implements BlePeripheral {
     this.values = null;
     this.disconnection?.remove();
     this.disconnection = null;
-    this.scanner.unregister(this.advertisement.id);
+    this.scanner.unregister(this.initial.id);
     this.received.close(new BleTransportError('The peripheral has been closed.'));
     this.listeners.clear();
   }
 
   private async abortConnect(): Promise<void> {
     try {
-      await withTimeout(this.scanner.manager.cancelDeviceConnection(this.advertisement.id), 5_000);
+      await withTimeout(this.scanner.manager.cancelDeviceConnection(this.target), 5_000);
     } catch {
       // Best effort; the attempt already failed.
     }

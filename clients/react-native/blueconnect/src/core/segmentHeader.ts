@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * One-byte GATT segment header: `seq` in bits 7–4, reserved bit 3, and
- * `ABORT` / `END` / `START` in bits 2–0. See `documents/ble-framing.md`.
+ * One-byte GATT segment header: `seq` in bits 7 to 4, reserved bit 3, and
+ * `ABORT`, `END`, `START` in bits 2 to 0. See `documents/ble-framing.md`.
  */
 export const SegmentHeader = {
   start: 0x01,

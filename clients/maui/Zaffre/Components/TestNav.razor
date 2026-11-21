@@ -3,6 +3,8 @@
 @inject NavigationManager Navigation
 
 <MudStack Row="true" Spacing="2" Class="mb-2">
+    <MudButton Variant="@VariantFor("/devices")" Color="Color.Primary" Size="Size.Small"
+               OnClick="@(() => Navigation.NavigateTo("/devices"))">Devices</MudButton>
     <MudButton Variant="@VariantFor("/noise")" Color="Color.Primary" Size="Size.Small"
                OnClick="@(() => Navigation.NavigateTo("/noise"))">Noise</MudButton>
     <MudButton Variant="@VariantFor("/high")" Color="Color.Primary" Size="Size.Small"

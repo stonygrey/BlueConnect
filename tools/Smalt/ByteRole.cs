@@ -32,7 +32,7 @@ internal static class ByteRoles
         (ByteRole.TypeOther, "type other", "#c026d3", "A type byte that is not 0x00 / 0x01 / 0x02."),
         (ByteRole.Ephemeral, "ephemeral e", "#15803d", "X25519 public ephemeral (32 bytes)."),
         (ByteRole.EncryptedStatic, "encrypted static s", "#c2410c", "Static public key under the handshake AEAD (32 + 16-byte tag)."),
-        (ByteRole.HandshakePayload, "handshake payload", "#a16207", "Handshake payload 0x5A plus its 16-byte tag."),
+        (ByteRole.HandshakePayload, "handshake payload", "#a16207", "Handshake payload, when a message carries one."),
         (ByteRole.Ciphertext, "ciphertext", "#0369a1", "AES-GCM ciphertext (application bytes)."),
         (ByteRole.Tag, "AEAD tag", "#be123c", "16-byte authentication tag."),
         (ByteRole.Continuation, "continuation", "#78716c", "Payload on a segment that is not START — the type byte is on the first segment — or a body that is not a known handshake/sealed layout."),
@@ -111,24 +111,22 @@ internal static class ByteRoles
             return roles;
         }
 
-        // msg 2: e (32) + enc(s) (48) + enc(payload) (17)
+        // msg 2: e (32) + enc(s) (48) + the tag of the empty payload (16)
         if (body.Length == SecureLink.HandshakeMessage2Length)
         {
             Fill(roles, 0, 32, ByteRole.Ephemeral);
             Fill(roles, 32, 32, ByteRole.EncryptedStatic);
             Fill(roles, 64, 16, ByteRole.Tag);
-            Fill(roles, 80, 1, ByteRole.HandshakePayload);
-            Fill(roles, 81, 16, ByteRole.Tag);
+            Fill(roles, 80, 16, ByteRole.Tag);
             return roles;
         }
 
-        // msg 3: enc(s) (48) + enc(payload) (17)
+        // msg 3: enc(s) (48) + the tag of the empty payload (16)
         if (body.Length == SecureLink.HandshakeMessage3Length)
         {
             Fill(roles, 0, 32, ByteRole.EncryptedStatic);
             Fill(roles, 32, 16, ByteRole.Tag);
-            Fill(roles, 48, 1, ByteRole.HandshakePayload);
-            Fill(roles, 49, 16, ByteRole.Tag);
+            Fill(roles, 48, 16, ByteRole.Tag);
         }
 
         return roles;

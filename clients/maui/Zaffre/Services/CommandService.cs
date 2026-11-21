@@ -14,16 +14,16 @@ namespace Zaffre.Services;
 public sealed class CommandService : ICommandService
 {
     private readonly IScanner _scanner;
-    private readonly INoiseCredentialService _pairing;
+    private readonly INoiseCredentialService _noiseCredentialService;
     private readonly BlueConnectOptions _options;
     private readonly ILogger<CommandService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _disposed;
 
-    public CommandService(IScanner scanner, INoiseCredentialService pairing, IOptions<BlueConnectOptions> options, ILogger<CommandService> logger)
+    public CommandService(IScanner scanner, INoiseCredentialService noiseCredentialService, IOptions<BlueConnectOptions> options, ILogger<CommandService> logger)
     {
         _scanner = scanner;
-        _pairing = pairing;
+        _noiseCredentialService = noiseCredentialService;
         _options = options.Value;
         _logger = logger;
     }
@@ -88,7 +88,7 @@ public sealed class CommandService : ICommandService
             // No pre-flight state checks: the device answers immediately and
             // authoritatively (UNAUTHENTICATED / PERMISSION_DENIED), so the
             // error the user sees is the device's own verdict.
-            var security = await _pairing.GetLinkSecurity(role, cancellationToken).ConfigureAwait(false);
+            var security = await _noiseCredentialService.GetLinkSecurity(advertisement.Id, role, cancellationToken).ConfigureAwait(false);
             await using var verdigris = _scanner.CreateVerdigrisPeripheral(advertisement, _options, _logger, security);
             await verdigris.Peripheral.Connect(cancellationToken).ConfigureAwait(false);
             var result = await action(verdigris).ConfigureAwait(false);

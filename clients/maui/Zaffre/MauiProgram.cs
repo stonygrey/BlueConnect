@@ -105,7 +105,7 @@ public static class MauiProgram
 #endif
         builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         builder.Services.AddSingleton<ICommandService, CommandService>();
-        builder.Services.AddSingleton<DeviceSelection>();
+        builder.Services.AddSingleton<SelectedDevice>();
         builder.Services.AddSingleton<ScanViewModel>();
         builder.Services.AddSingleton<TestViewModel>();
         builder.Services.AddSingleton<LowPrivilegeCommandsViewModel>();
@@ -122,7 +122,7 @@ public static class MauiProgram
         // is launched from a terminal (Catalyst/Windows).
         app.Services.GetRequiredService<IScanner>()
             .Subscribe(s => Console.WriteLine(
-                $"ZAFFRE-SCAN: {s.Type} '{s.Advertisement.LocalName}' {s.Advertisement.Id} {s.Advertisement.Rssi.ValueDbm}dBm"));
+                $"ZAFFRE-SCAN: {s.Type} '{s.Advertisement.LocalName}' {s.Advertisement.Id} at {s.Advertisement.PlatformId} {s.Advertisement.Rssi.ValueDbm}dBm"));
         app.Services.GetRequiredService<IDiagnosticsService>()
             .Subscribe(s => Console.WriteLine(
                 $"ZAFFRE-TEST: running={s.IsRunning} tests={s.TestCount} connFail={s.ConnectionFailures} cmdFail={s.CommandFailures} " +

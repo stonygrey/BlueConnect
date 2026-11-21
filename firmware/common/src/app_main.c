@@ -6,9 +6,8 @@
  */
 
 /** @file
- *  @brief Nordic UART Bridge Service (NUS) sample — the shared chassis for
- *  every Verdigris app. The app supplies link_app_init() (link_iface.h)
- *  from its own src/main.c shim.
+ *  @brief Nordic UART Service sample, extended into the Verdigris firmware.
+ *  The app supplies link_app_init() (link_iface.h) from its src/main.c.
  */
 #include <uart_async_adapter.h>
 
@@ -69,7 +68,6 @@ static K_SEM_DEFINE(ble_init_ok, 0, 1);
 
 static struct bt_conn *current_conn;
 static struct bt_conn *auth_conn;
-static struct k_work adv_work;
 
 #if DT_HAS_CHOSEN(nordic_nus_uart)
 #define NUS_UART_NODE DT_CHOSEN(nordic_nus_uart)
@@ -91,63 +89,190 @@ static K_FIFO_DEFINE(fifo_uart_tx_data);
 static K_FIFO_DEFINE(fifo_uart_rx_data);
 
 #ifdef CONFIG_VERDIGRIS
-/* "Verdigris NNNN": NNNN is drawn at boot and stays constant while powered. */
-static char verdigris_name[20];
-/* Manufacturer Specific Data: company id 0xFFFF (reserved/testing; must
- * match BlueConnectOptions.ManufacturerCompanyId) followed by a status
- * byte; bit 0 advertises "paired — secure session required" so clients
- * can see the security state before connecting. Enforcement never rests
- * on this hint: application frames are always sealed.
+/* The advertisement has one layout in every state: flags, then manufacturer
+ * data with the company id (2 bytes), status (1), format version (1), a
+ * low-slot token (8), and a high-slot token (8).
+ *
+ * Company id 0xFFFF is the test value and must match
+ * BlueConnectOptions.ManufacturerCompanyId. Status bit 0 is set when the low
+ * slot is pinned and bit 1 when the high slot is. A token lets the client
+ * pinned in that slot recognize the device (link_adv_tokens).
+ *
+ * The scan response carries the service UUID and, in pairing mode only, the
+ * serial number as the local name.
+ *
+ * The tokens are redrawn with every new address, and the address is redrawn
+ * whenever the advertisement changes. Otherwise an observer could link the old
+ * address to the new one.
  */
-static uint8_t verdigris_msd[3] = { 0xff, 0xff, 0x00 };
-static struct bt_data ad[] = {
+#define ADV_FORMAT_VERSION 0x01
+#define ADV_MSD_STATUS 2
+#define ADV_MSD_TOKENS 4
+#define PAIRING_MODE_SECONDS VERDIGRIS_PAIRING_MODE_SECONDS
+
+static uint8_t verdigris_msd[ADV_MSD_TOKENS + LINK_ADV_TOKENS_LEN] = {
+	0xff, 0xff, 0x00, ADV_FORMAT_VERSION,
+};
+/* The serial number as advertised: up to five digits. */
+static char verdigris_name[8];
+static uint16_t verdigris_serial_number;
+static bool have_serial_number;
+
+static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
-	BT_DATA(BT_DATA_NAME_COMPLETE, verdigris_name, 0),
 	BT_DATA(BT_DATA_MANUFACTURER_DATA, verdigris_msd, sizeof(verdigris_msd)),
 };
 
-/* Called from the Verdigris command thread; the peer is connected, so
- * advertising is stopped and the updated data applies on the next start.
+static struct bt_data sd[] = {
+	BT_DATA_BYTES(BT_DATA_UUID128_ALL, VERDIGRIS_SVC_UUID_VAL),
+	BT_DATA(BT_DATA_NAME_COMPLETE, verdigris_name, 0),
+};
+
+/* Written from the command, shell, and button threads; read by adv_work on
+ * the system work queue, which makes every advertising call.
  */
-void verdigris_apply_name(const char *name)
+static atomic_t adv_status;
+static atomic_t adv_pairing_mode;
+static atomic_t adv_readdress;
+static struct bt_le_ext_adv *adv_set;
+
+static void advertising_start(void);
+
+static void adv_changed(void)
 {
-	bt_set_name(name); /* persisted via CONFIG_BT_SETTINGS */
-	strncpy(verdigris_name, name, sizeof(verdigris_name) - 1);
-	ad[1].data_len = strlen(verdigris_name);
-	LOG_INF("Advertised name changed to %s", verdigris_name);
+	atomic_set(&adv_readdress, 1);
+	advertising_start();
 }
+
+/* Pairing mode started or ended. A device with no slot pinned shows its name
+ * either way, so its advertisement does not change and it keeps its address.
+ */
+static void pairing_mode_changed(void)
+{
+	if (atomic_get(&adv_status) != 0) {
+		adv_changed();
+	}
+}
+
+static void pairing_mode_expired(struct k_work *work)
+{
+	ARG_UNUSED(work);
+
+	if (atomic_set(&adv_pairing_mode, 0)) {
+		LOG_INF("Pairing mode ended");
+		pairing_mode_changed();
+	}
+}
+
+static K_WORK_DELAYABLE_DEFINE(pairing_mode_work, pairing_mode_expired);
+
+void verdigris_set_pairing_mode(bool on)
+{
+	if (on) {
+		k_work_reschedule(&pairing_mode_work, K_SECONDS(PAIRING_MODE_SECONDS));
+		if (!atomic_set(&adv_pairing_mode, 1)) {
+			LOG_INF("Pairing mode: advertising the serial number for %d s",
+				PAIRING_MODE_SECONDS);
+			pairing_mode_changed();
+		}
+	} else {
+		k_work_cancel_delayable(&pairing_mode_work);
+		if (atomic_set(&adv_pairing_mode, 0)) {
+			LOG_INF("Pairing mode ended");
+			pairing_mode_changed();
+		}
+	}
+}
+
+bool verdigris_pairing_mode(void)
+{
+	return atomic_get(&adv_pairing_mode) || atomic_get(&adv_status) == 0;
+}
+
+uint16_t verdigris_serial_number_get(void)
+{
+	return verdigris_serial_number;
+}
+
+void verdigris_serial_number_set(uint16_t serial_number)
+{
+	verdigris_serial_number = serial_number;
+	have_serial_number = true;
+	(void)settings_save_one("vgc/serial", &verdigris_serial_number,
+				sizeof(verdigris_serial_number));
+	LOG_INF("Serial number changed to %04u", verdigris_serial_number);
+	adv_changed();
+}
+
+/* Sets the status bits (bit 0 low, bit 1 high). Also called when a slot changes
+ * occupant, which changes its token key.
+ */
+void verdigris_set_secured(uint8_t flags)
+{
+	atomic_set(&adv_status, flags);
+	adv_changed();
+}
+
+static int chassis_setting(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
+{
+	if (strcmp(name, "serial") == 0 && len == sizeof(verdigris_serial_number) &&
+	    read_cb(cb_arg, &verdigris_serial_number, len) == (ssize_t)len) {
+		have_serial_number = true;
+	}
+
+	return 0;
+}
+
+SETTINGS_STATIC_HANDLER_DEFINE(vg_chassis, "vgc", NULL, chassis_setting, NULL, NULL);
+
+/* Draws new tokens and applies the current status and name visibility. */
+static void adv_refresh_data(void)
+{
+	bool named = verdigris_pairing_mode();
+	int err;
+
+	verdigris_msd[ADV_MSD_STATUS] = (uint8_t)atomic_get(&adv_status);
+	link_adv_tokens(&verdigris_msd[ADV_MSD_TOKENS]);
+
+	snprintf(verdigris_name, sizeof(verdigris_name), "%04u", verdigris_serial_number);
+	sd[1].data_len = strlen(verdigris_name);
+
+	err = bt_le_ext_adv_set_data(adv_set, ad, ARRAY_SIZE(ad), sd, named ? 2 : 1);
+	if (err) {
+		LOG_ERR("Advertising data update failed (err %d)", err);
+	}
+}
+
+/* Called when CONFIG_BT_RPA_TIMEOUT elapses. An anonymous advertisement gets a
+ * new address and new tokens. A named one keeps its address, because the serial
+ * number already identifies the device and a new address would list it twice in
+ * a scanner.
+ */
+static bool adv_rpa_expired(struct bt_le_ext_adv *adv)
+{
+	ARG_UNUSED(adv);
+
+	if (verdigris_pairing_mode()) {
+		return false;
+	}
+
+	adv_refresh_data();
+	return true;
+}
+
+static const struct bt_le_ext_adv_cb adv_cb = {
+	.rpa_expired = adv_rpa_expired,
+};
 #else
 static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
 	BT_DATA(BT_DATA_NAME_COMPLETE, DEVICE_NAME, DEVICE_NAME_LEN),
 };
-#endif
-
-#ifdef CONFIG_VERDIGRIS
-static const struct bt_data sd_verdigris[] = {
-	BT_DATA_BYTES(BT_DATA_UUID128_ALL, VERDIGRIS_SVC_UUID_VAL),
-};
-
-/* Reflects the pairing state in the advertisement (bit0 = low slot pinned,
- * bit1 = high). Usually called while a peer is connected (advertising
- * stopped: the byte applies on the next start); the live update matters for
- * button-hold unpair while advertising.
- */
-void verdigris_set_secured(uint8_t flags)
-{
-	verdigris_msd[2] = flags;
-	(void)bt_le_adv_update_data(ad, ARRAY_SIZE(ad),
-				    sd_verdigris, ARRAY_SIZE(sd_verdigris));
-}
-#endif
 
 static const struct bt_data sd[] = {
-#ifdef CONFIG_VERDIGRIS
-	BT_DATA_BYTES(BT_DATA_UUID128_ALL, VERDIGRIS_SVC_UUID_VAL),
-#else
 	BT_DATA_BYTES(BT_DATA_UUID128_ALL, BT_UUID_NUS_VAL),
-#endif
 };
+#endif
 
 #ifdef CONFIG_UART_ASYNC_ADAPTER
 UART_ASYNC_ADAPTER_INST_DEFINE(async_adapter);
@@ -394,6 +519,52 @@ static int __maybe_unused uart_init(void)
 	return err;
 }
 
+#ifdef CONFIG_VERDIGRIS
+/* Legacy PDUs through the extended advertising API, which reports address
+ * rotation (rpa_expired). Deleting and recreating the set gives a new address
+ * on demand.
+ */
+static void adv_work_handler(struct k_work *work)
+{
+	int err;
+
+	ARG_UNUSED(work);
+
+	if (adv_set && atomic_set(&adv_readdress, 0)) {
+		(void)bt_le_ext_adv_stop(adv_set);
+		err = bt_le_ext_adv_delete(adv_set);
+		if (err) {
+			LOG_ERR("Advertising set delete failed (err %d)", err);
+			return;
+		}
+		adv_set = NULL;
+	}
+
+	if (!adv_set) {
+		atomic_set(&adv_readdress, 0);
+		err = bt_le_ext_adv_create(BT_LE_ADV_CONN_FAST_2, &adv_cb, &adv_set);
+		if (err) {
+			LOG_ERR("Advertising set create failed (err %d)", err);
+			return;
+		}
+		adv_refresh_data();
+	}
+
+	if (current_conn) {
+		/* Starts when the connection object is recycled. */
+		return;
+	}
+
+	err = bt_le_ext_adv_start(adv_set, BT_LE_EXT_ADV_START_DEFAULT);
+	if (err && err != -EALREADY) {
+		LOG_ERR("Advertising failed to start (err %d)", err);
+		return;
+	}
+
+	LOG_INF("Advertising (status 0x%02x, %s)", verdigris_msd[ADV_MSD_STATUS],
+		verdigris_pairing_mode() ? "named" : "anonymous");
+}
+#else
 static void adv_work_handler(struct k_work *work)
 {
 	int err = bt_le_adv_start(BT_LE_ADV_CONN_FAST_2, ad, ARRAY_SIZE(ad), sd, ARRAY_SIZE(sd));
@@ -405,6 +576,9 @@ static void adv_work_handler(struct k_work *work)
 
 	LOG_INF("Advertising successfully started");
 }
+#endif
+
+static K_WORK_DEFINE(adv_work, adv_work_handler);
 
 static void advertising_start(void)
 {
@@ -552,6 +726,23 @@ static struct bt_conn_auth_info_cb conn_auth_info_callbacks = {
 	.pairing_complete = pairing_complete,
 	.pairing_failed = pairing_failed
 };
+#elif defined(CONFIG_VERDIGRIS)
+/* SMP is compiled in only because Zephyr's privacy feature needs it. Every
+ * pairing request is refused, so no bond is made.
+ */
+static enum bt_security_err pairing_refused(struct bt_conn *conn,
+					    const struct bt_conn_pairing_feat *const feat)
+{
+	ARG_UNUSED(conn);
+	ARG_UNUSED(feat);
+
+	LOG_WRN("SMP pairing request refused");
+	return BT_SECURITY_ERR_PAIR_NOT_ALLOWED;
+}
+
+static struct bt_conn_auth_cb conn_auth_callbacks = {
+	.pairing_accept = pairing_refused,
+};
 #else
 static struct bt_conn_auth_cb conn_auth_callbacks;
 static struct bt_conn_auth_info_cb conn_auth_info_callbacks;
@@ -675,8 +866,8 @@ int main(void)
 	configure_gpio();
 
 #ifndef CONFIG_VERDIGRIS
-	/* In Verdigris mode the UART belongs to the shell (vg commands); the
-	 * NUS uart bridge is stock-mode only.
+	/* In Verdigris mode the UART belongs to the shell. The NUS bridge is
+	 * stock mode only.
 	 */
 	err = uart_init();
 	if (err) {
@@ -684,19 +875,25 @@ int main(void)
 	}
 #endif
 
-	if (IS_ENABLED(CONFIG_BT_NUS_SECURITY_ENABLED)) {
-		err = bt_conn_auth_cb_register(&conn_auth_callbacks);
-		if (err) {
-			LOG_ERR("Failed to register authorization callbacks. (err: %d)", err);
-			return 0;
-		}
-
-		err = bt_conn_auth_info_cb_register(&conn_auth_info_callbacks);
-		if (err) {
-			LOG_ERR("Failed to register authorization info callbacks. (err: %d)", err);
-			return 0;
-		}
+#ifdef CONFIG_BT_NUS_SECURITY_ENABLED
+	err = bt_conn_auth_cb_register(&conn_auth_callbacks);
+	if (err) {
+		LOG_ERR("Failed to register authorization callbacks. (err: %d)", err);
+		return 0;
 	}
+
+	err = bt_conn_auth_info_cb_register(&conn_auth_info_callbacks);
+	if (err) {
+		LOG_ERR("Failed to register authorization info callbacks. (err: %d)", err);
+		return 0;
+	}
+#elif defined(CONFIG_VERDIGRIS)
+	err = bt_conn_auth_cb_register(&conn_auth_callbacks);
+	if (err) {
+		LOG_ERR("Failed to register the pairing refusal. (err: %d)", err);
+		return 0;
+	}
+#endif
 
 	err = bt_enable(NULL);
 	if (err) {
@@ -712,20 +909,16 @@ int main(void)
 	}
 
 #ifdef CONFIG_VERDIGRIS
-	/* settings_load() has restored a previously stored name, if any. Only
-	 * generate (and persist, via bt_set_name + CONFIG_BT_SETTINGS) when no
-	 * Verdigris identity exists yet, so NNNN survives power cycles.
+	/* settings_load() has restored the serial number, if one was stored.
+	 * It is drawn once and persisted, so it survives power cycles.
 	 */
-	if (strncmp(bt_get_name(), "Verdigris ", 10) != 0) {
-		snprintf(verdigris_name, sizeof(verdigris_name), "Verdigris %04u",
-			 sys_rand32_get() % 10000);
-		bt_set_name(verdigris_name);
-	} else {
-		strncpy(verdigris_name, bt_get_name(), sizeof(verdigris_name) - 1);
+	if (!have_serial_number) {
+		verdigris_serial_number = sys_rand32_get() % 10000;
+		have_serial_number = true;
+		(void)settings_save_one("vgc/serial", &verdigris_serial_number,
+					sizeof(verdigris_serial_number));
 	}
-
-	ad[1].data_len = strlen(verdigris_name);
-	LOG_INF("Advertising as %s", verdigris_name);
+	LOG_INF("Serial number %04u", verdigris_serial_number);
 
 	/* settings_load() has restored the app's persisted credentials, if any. */
 	verdigris_init();
@@ -740,15 +933,15 @@ int main(void)
 	}
 #endif
 
-	k_work_init(&adv_work, adv_work_handler);
 	advertising_start();
 
 	for (;;) {
 #ifdef CONFIG_VERDIGRIS
-		/* Heartbeat on demand: LED1 blinks while Button 1 is held;
-		 * otherwise it shows the app-set state (SetLed command).
+		/* This LED flashes while a button press keeps the device in
+		 * pairing mode. It also blinks while Button 1 is held.
+		 * Otherwise it shows the state set by SetLed.
 		 */
-		if (dk_get_buttons() & DK_BTN1_MSK) {
+		if (atomic_get(&adv_pairing_mode) || (dk_get_buttons() & DK_BTN1_MSK)) {
 			dk_set_led(RUN_STATUS_LED, (++blink_status) % 2);
 			k_sleep(K_MSEC(RUN_LED_BLINK_INTERVAL / 4));
 		} else {

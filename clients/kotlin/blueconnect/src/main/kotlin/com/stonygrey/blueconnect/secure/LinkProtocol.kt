@@ -31,7 +31,8 @@ class LinkIdentity(val privateKey: ByteArray) {
 
 /**
  * What a session is opened with: this side's identity and, once paired, the
- * device key it must present. No endorsement: this library does not carry
- * client certificates.
+ * device key it must present. [endorsement] is an optional
+ * [ClientEndorsement] blob for [identity], which a Noise XX handshake sends
+ * in message 3.
  */
-data class LinkSecurity(val identity: LinkIdentity, val pinnedPeerKey: ByteArray?)
+data class LinkSecurity(val identity: LinkIdentity, val pinnedPeerKey: ByteArray?, val endorsement: ByteArray? = null)

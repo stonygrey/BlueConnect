@@ -6,10 +6,10 @@ using BarcodeScanning;
 namespace Zaffre;
 
 /// <summary>
-/// Full-screen modal camera page for scanning a credential QR. Completes
-/// <see cref="Result"/> with the first QR's text, or null on cancel/dismiss.
-/// Native MAUI (not Blazor): the camera preview is a platform view, so it
-/// is presented above the BlazorWebView as a modal.
+/// Full-screen modal camera page for scanning a QR. Completes <see
+/// cref="Result"/> with the first QR's text, or null when dismissed. The camera
+/// preview is a platform view, so the page is native MAUI and is shown above
+/// the BlazorWebView.
 /// </summary>
 public sealed class QrScanPage : ContentPage
 {

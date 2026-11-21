@@ -13,11 +13,10 @@ using StonyGrey.BlueConnect.Verdigris.Protocol;
 namespace Zaffre.Services.Simulated;
 
 /// <summary>
-/// Fake peripheral used with <see cref="SimulatedScanner"/>: realistic connect
-/// latency, the occasional failure, and a miniature Verdigris responder that
-/// mirrors the firmware — Noise XX sessions only, and the pairing ceremony
-/// (the button press is simulated by a short delay). The sim device's
-/// identity and pairing survive app restarts via Preferences.
+/// Fake peripheral used with <see cref="SimulatedScanner"/>. It has realistic
+/// connect latency, the occasional failure, and a small Verdigris responder
+/// with Noise sessions and the pairing ceremony. A short delay stands in for
+/// the button press. Its identity and pairing are kept in Preferences.
 /// </summary>
 public sealed class SimulatedPeripheral : IPeripheral
 {
@@ -209,10 +208,10 @@ public sealed class SimulatedPeripheral : IPeripheral
                     case FrameType.Handshake when handshake is null ||
                                                    payload.Length == SecureLink.HandshakeMessage1Length ||
                                                    payload.Length == SecureLink.IkHandshakeMessage1Length:
-                        // A message 1 — a fresh session, or (like the firmware)
-                        // the client superseding its own established session
-                        // over a connection the platform kept alive. Its length
-                        // selects the pattern: 32 = XX, 97 = IK (pinned client).
+                        // A message 1: a new session, or the client replacing
+                        // its own session on a connection the platform kept
+                        // open. Its length selects the pattern: 32 is XX and 96
+                        // is IK.
                         var ik = payload.Length == SecureLink.IkHandshakeMessage1Length;
                         if (!ik && payload.Length != SecureLink.HandshakeMessage1Length)
                         {
@@ -259,8 +258,8 @@ public sealed class SimulatedPeripheral : IPeripheral
                         break;
 
                     case FrameType.Handshake:
-                        // Established, and not a message 1: like the firmware,
-                        // drop the session rather than guess.
+                        // Established, and not a message 1: drop the session,
+                        // as the firmware does.
                         throw new LinkSecurityException("Handshake frame on an established session.");
 
                     case FrameType.Encrypted when transport is not null:
@@ -296,10 +295,9 @@ public sealed class SimulatedPeripheral : IPeripheral
         var request = Request.Parser.ParseFrom(body);
         var response = new Response { Id = request.Id, Status = Status.Ok };
 
-        // Mirrors the firmware's authorization table: the session key's slot
-        // is its privilege; a key in no slot may only Pair; low gets the
-        // read-only subset; only high may change state.
-        // Enrollment sessions are outside the tier ladder, as in the firmware.
+        // The firmware's authorization table. The slot of the session's key is
+        // its privilege, and a key in no slot may only Pair. Enrollment
+        // sessions are outside the tiers.
         if (IsEnrollmentKey(remoteKey))
         {
             if (request.OpCase == Request.OpOneofCase.Enroll && request.Enroll.ClientPublicKey.Length == 32)
@@ -327,7 +325,7 @@ public sealed class SimulatedPeripheral : IPeripheral
         var required = request.OpCase switch
         {
             Request.OpOneofCase.Pair => (Privilege?)null,
-            Request.OpOneofCase.GetTime or Request.OpOneofCase.GetSerialNumber or Request.OpOneofCase.GetLed or
+            Request.OpOneofCase.GetTime or Request.OpOneofCase.Echo or Request.OpOneofCase.GetLed or
             Request.OpOneofCase.Sqrt or Request.OpOneofCase.Fib or
             Request.OpOneofCase.Unpair => Privilege.Low,
             _ => Privilege.High,

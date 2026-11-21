@@ -39,10 +39,13 @@ public class Peripheral : PeripheralBase
 
     protected override async Task ConnectCore(CancellationToken cancellationToken)
     {
-        _device = await BluetoothLEDevice.FromBluetoothAddressAsync(_advertisement.Address)
+        // The address is read for each attempt, because a recognized device
+        // may have changed address since the last one.
+        var advertisement = Advertisement as Advertisement ?? _advertisement;
+        _device = await BluetoothLEDevice.FromBluetoothAddressAsync(advertisement.Address, advertisement.AddressType)
             .AsTask(cancellationToken)
             .ConfigureAwait(false)
-            ?? throw new BleTransportException($"'{_advertisement.LocalName}' is not reachable.");
+            ?? throw new BleTransportException($"'{advertisement.LocalName}' is not reachable.");
         _device.ConnectionStatusChanged += OnConnectionStatusChanged;
 
         // The uncached service query is what actually establishes the link.

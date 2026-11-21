@@ -5,9 +5,9 @@ import BlueConnect
 import CoreBluetooth
 import Foundation
 
-/// The iOS and Mac Catalyst scanner: one `CBCentralManager` on a private
-/// queue, filtered on the Verdigris service UUID with duplicates allowed so
-/// that RSSI and the status byte keep updating.
+/// The iOS and Mac Catalyst scanner: one `CBCentralManager` on a private queue,
+/// filtered on the Verdigris service UUID. Duplicates are allowed, so that
+/// RSSI, the status byte, and the tokens keep updating.
 public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerDelegate, @unchecked Sendable {
     let options: BlueConnectOptions
     let registry = AdvertisementRegistry(rssiLimits: (minDbm: -127, maxDbm: 0))
@@ -15,8 +15,11 @@ public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerD
     private let serviceUuid: CBUUID
     private var central: CBCentralManager!
     private let lock = NSLock()
+    /// The `CBPeripheral` each device was last discovered as, by `Advertisement.id`.
     private var nativePeripherals: [String: CBPeripheral] = [:]
-    private var connections: [String: CoreBluetoothPeripheral] = [:]
+    /// The peripheral with a connect in progress or a connection open, by
+    /// the identifier of the `CBPeripheral` it used.
+    private var connections: [UUID: CoreBluetoothPeripheral] = [:]
     private var startWaiters: [CheckedContinuation<Void, any Error>] = []
     private var startRequested = false
 
@@ -46,13 +49,30 @@ public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerD
 
     public func events() -> AsyncStream<ScanEvent> { registry.events() }
 
+    public var identityKeys: [IdentityKey] {
+        get { registry.identityKeys }
+        set { registry.identityKeys = newValue }
+    }
+
     public func lastSeen(_ id: String) -> Date? { registry.lastSeen(id) }
 
-    public func createPeripheral(_ advertisement: Advertisement) throws -> any BlePeripheral {
+    public func current(_ id: String) -> Advertisement? { registry.current(id) }
+
+    public func seenSince(_ id: String, _ since: Date, timeout: Duration) async -> Bool {
+        await registry.seenSince(id, since, timeout: timeout)
+    }
+
+    /// The `CBPeripheral` the device was last discovered as. A recognized
+    /// device is a new `CBPeripheral` after each address change, so a
+    /// connect asks for it at each attempt.
+    func native(_ id: String) -> CBPeripheral? {
         lock.lock()
-        let native = nativePeripherals[advertisement.id]
-        lock.unlock()
-        guard let cached = registry.cached(advertisement.id), let native else {
+        defer { lock.unlock() }
+        return nativePeripherals[id]
+    }
+
+    public func createPeripheral(_ advertisement: Advertisement) throws -> any BlePeripheral {
+        guard let cached = registry.current(advertisement.id), let native = native(advertisement.id) else {
             throw BlueConnectError.invalidOperation(
                 "'\(advertisement.localName)' (\(advertisement.id)) is no longer in the scan cache.")
         }
@@ -61,26 +81,27 @@ public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerD
 
     // MARK: Connection routing
 
-    func register(_ peripheral: CoreBluetoothPeripheral) {
+    /// Routes the central's callbacks for `native` to `peripheral`, and
+    /// keeps the device's cache entry from expiring.
+    func register(_ peripheral: CoreBluetoothPeripheral, native: CBPeripheral) {
         lock.lock()
-        connections[peripheral.advertisement.id] = peripheral
+        connections = connections.filter { $0.value !== peripheral }
+        connections[native.identifier] = peripheral
         lock.unlock()
-        registry.register(peripheral.advertisement.id)
+        registry.register(peripheral.id)
     }
 
     func unregister(_ peripheral: CoreBluetoothPeripheral) {
         lock.lock()
-        if connections[peripheral.advertisement.id] === peripheral {
-            connections[peripheral.advertisement.id] = nil
-        }
+        connections = connections.filter { $0.value !== peripheral }
         lock.unlock()
-        registry.unregister(peripheral.advertisement.id)
+        registry.unregister(peripheral.id)
     }
 
     private func connection(for peripheral: CBPeripheral) -> CoreBluetoothPeripheral? {
         lock.lock()
         defer { lock.unlock() }
-        return connections[peripheral.identifier.uuidString]
+        return connections[peripheral.identifier]
     }
 
     // MARK: Scan start
@@ -130,22 +151,28 @@ public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerD
         _ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
         advertisementData: [String: Any], rssi RSSI: NSNumber
     ) {
-        let id = peripheral.identifier.uuidString
-        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? "(unnamed)"
+        let platformId = peripheral.identifier.uuidString
+        // The name comes from the advertisement only. `peripheral.name` is
+        // CoreBluetooth's cached copy of the GAP name, and it would still
+        // show a name after the device had left pairing mode.
+        let name = BlueConnectConstants.displayName(advertisementData[CBAdvertisementDataLocalNameKey] as? String)
         let isConnectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? false
-        // The Stony Grey manufacturer data (company id + status byte); only a
-        // packet that carries it updates `secured`. Others keep the last value.
-        var secured: Bool?
+        // The manufacturer data holds the company id, the status byte, and
+        // the identity tokens. A packet without it leaves the last values
+        // in place.
+        var state: AdvertisedState?
         if let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data, manufacturerData.count >= 3 {
             let bytes = [UInt8](manufacturerData)
             if bytes[0] == UInt8(options.manufacturerCompanyId & 0xFF), bytes[1] == UInt8(options.manufacturerCompanyId >> 8) {
-                secured = bytes[2] & BlueConnectConstants.securedStatusMask != 0
+                state = AdvertisedState.parse(Data(bytes[2...]))
             }
         }
+        let id = registry.identify(platformId: platformId, state: state)
         lock.lock()
         nativePeripherals[id] = peripheral
         lock.unlock()
-        registry.observe(id: id, localName: name, isConnectable: isConnectable, secured: secured, dbm: RSSI.intValue)
+        registry.observe(
+            id: id, platformId: platformId, localName: name, isConnectable: isConnectable, state: state, dbm: RSSI.intValue)
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

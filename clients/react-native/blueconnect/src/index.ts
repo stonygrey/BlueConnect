@@ -8,11 +8,11 @@
  * only part that communicates with a radio.
  */
 
-export type { Advertisement, Rssi } from './abstractions/advertisement';
-export { singleRssi } from './abstractions/advertisement';
+export type { AdvertisedState, Advertisement, Rssi } from './abstractions/advertisement';
+export { parseAdvertisedState, singleRssi } from './abstractions/advertisement';
 export type { BlePeripheral, ConnectionState } from './abstractions/blePeripheral';
 export type { BleScanner, ScanEvent, ScanEventType } from './abstractions/bleScanner';
-export { BlueConnectConstants, defaultOptions } from './abstractions/blueConnectOptions';
+export { BlueConnectConstants, defaultOptions, displayName } from './abstractions/blueConnectOptions';
 export type { BlueConnectOptions } from './abstractions/blueConnectOptions';
 export { BleTimeoutError, BleTransportError, BlueConnectError, InvalidStateError, LinkSecurityError } from './abstractions/errors';
 export { BlePlxPeripheral } from './ble/blePlxPeripheral';
@@ -28,6 +28,9 @@ export { SegmentHeader } from './core/segmentHeader';
 export { SegmentLink } from './core/segmentLink';
 export { DeadlineExceeded, delay, withTimeout } from './core/timeout';
 export { Privilege, Status } from './generated/verdigris_pb';
+export { AdvertisingIdentity } from './secure/advertisingIdentity';
+export type { IdentityKey } from './secure/advertisingIdentity';
+export { ClientEndorsement } from './secure/clientEndorsement';
 export { FrameType } from './secure/frameType';
 export { LinkIdentity, LinkProtocol, LinkSecurity } from './secure/linkProtocol';
 export { NoiseEnrollmentPayload, NoiseQrPayload } from './secure/noisePayloads';

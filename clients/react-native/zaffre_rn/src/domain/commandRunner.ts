@@ -9,18 +9,22 @@ import {
   Status,
   VerdigrisError,
   VerdigrisPeripheral,
+  BlueConnectConstants,
+  displayName,
   type Advertisement,
   type BleScanner,
   type BlueConnectOptions,
 } from '@stonygrey/blueconnect';
 
 import { tierInfo, type PairingRepository, type Tier } from '../data/pairingRepository';
+import type { SelectedDevice } from '../data/selectedDevice';
 import { Observable } from '../state/observable';
 import { describe, type Toasts } from './toasts';
 
 /**
- * Runs one Verdigris command at a time: each command opens its own
- * connection, runs, disconnects, and releases the peripheral.
+ * Runs one Verdigris command at a time against the selected device: each
+ * command looks the device up in the scan list, opens its own connection,
+ * runs, disconnects, and releases the peripheral.
  */
 export class CommandRunner extends Observable {
   private busy = false;
@@ -31,6 +35,7 @@ export class CommandRunner extends Observable {
     private readonly scanner: BleScanner,
     private readonly options: BlueConnectOptions,
     private readonly pairings: PairingRepository,
+    private readonly selected: SelectedDevice,
     private readonly toasts: Toasts
   ) {
     super();
@@ -50,9 +55,9 @@ export class CommandRunner extends Observable {
     return this.results.get(tier) ?? '';
   }
 
-  /** Connect, run `body`, disconnect, close. The connection is never kept between commands. */
-  private async session<T>(device: Advertisement, security: LinkSecurity, body: (v: VerdigrisPeripheral) => Promise<T>): Promise<T> {
-    const peripheral = this.scanner.createPeripheral(device);
+  /** Find the selected device, connect, run `body`, disconnect, close. The connection is never kept between commands. */
+  private async session<T>(security: LinkSecurity, body: (v: VerdigrisPeripheral) => Promise<T>): Promise<T> {
+    const peripheral = this.scanner.createPeripheral(await this.selected.find());
     const verdigris = new VerdigrisPeripheral(peripheral, this.options, security);
     try {
       await peripheral.connect();
@@ -64,14 +69,17 @@ export class CommandRunner extends Observable {
     }
   }
 
-  /** A command on the tier's pinned session. A failure becomes an error toast, and null is returned. */
-  async run<T>(device: Advertisement | null, tier: Tier, body: (v: VerdigrisPeripheral) => Promise<T>): Promise<T | null> {
-    if (device === null || this.busy) return null;
+  /**
+   * A command on the session of the app's pairing with the selected device
+   * in the tier. A failure becomes an error toast, and null is returned.
+   */
+  async run<T>(tier: Tier, body: (v: VerdigrisPeripheral) => Promise<T>): Promise<T | null> {
+    if (this.busy) return null;
     this.setBusy(true);
     try {
-      return await this.session(device, this.pairings.security(tier), body);
+      return await this.session(this.pairings.security(this.selected.id, tier), body);
     } catch (e) {
-      console.log(`Verdigris command failed against '${device.localName}': ${describe(e)}`);
+      console.log(`Verdigris command failed against '${this.selected.name ?? ''}': ${describe(e)}`);
       this.toasts.error(describe(e));
       return null;
     } finally {
@@ -79,8 +87,8 @@ export class CommandRunner extends Observable {
     }
   }
 
-  async readLed(device: Advertisement | null, tier: Tier): Promise<void> {
-    const on = await this.run(device, tier, (v) => v.getLed());
+  async readLed(tier: Tier): Promise<void> {
+    const on = await this.run(tier, (v) => v.getLed());
     if (on !== null) {
       this.led.set(tier, on);
       this.notify();
@@ -88,38 +96,44 @@ export class CommandRunner extends Observable {
   }
 
   /** Tap on the LED: read it when unknown, otherwise switch it. */
-  async tapLed(device: Advertisement | null, tier: Tier): Promise<void> {
+  async tapLed(tier: Tier): Promise<void> {
     const current = this.led.get(tier);
     if (current === undefined) {
-      await this.readLed(device, tier);
+      await this.readLed(tier);
       return;
     }
-    const on = await this.run(device, tier, (v) => v.setLed(!current));
+    const on = await this.run(tier, (v) => v.setLed(!current));
     if (on !== null) {
       this.led.set(tier, on);
       this.notify();
     }
   }
 
-  /** The ceremony: an XX session that accepts any device key, `Pair`, and the button within 30 s. On Ack the proven device key is pinned. */
-  async pair(device: Advertisement | null, tier: Tier): Promise<void> {
-    if (device === null || this.busy) return;
+  /**
+   * The ceremony: an XX session that accepts any device key, then `Pair`, then
+   * the button on the board. On Ack the device key is pinned for the tier and
+   * the selection moves to the device id.
+   */
+  async pair(tier: Tier): Promise<void> {
+    if (this.busy) return;
     this.setBusy(true);
     this.results.set(tier, `Press ${tierInfo[tier].button} on the device to confirm…`);
     this.notify();
     try {
-      const key = await this.session(device, this.pairings.pairingSecurity(tier), (v) => {
+      const device = await this.selected.find();
+      const key = await this.session(this.pairings.pairingSecurity(tier), (v) => {
         // The marker a hardware test watches for to confirm over USB.
         console.log(`ZAFFRE-PAIR: armed ${tier}`);
         return v.pair(tierInfo[tier].privilege);
       });
-      await this.pairings.record(tier, key, device.localName);
+      const id = await this.pairings.record(tier, key, advertisedName(device));
+      this.selected.select(id, device.localName);
       this.results.set(tier, '');
     } catch (e) {
       if (e instanceof VerdigrisError && e.status === Status.UNAUTHENTICATED) {
         this.results.set(
           tier,
-          e.detail !== null ? `Pairing not confirmed: ${e.detail}` : `Pairing not confirmed. Press ${tierInfo[tier].button} on the device within 30 seconds and try again.`
+          e.detail !== null ? `Pairing not confirmed: ${e.detail}` : `Pairing not confirmed. Press ${tierInfo[tier].button} on the device and try again.`
         );
       } else {
         this.results.set(tier, '');
@@ -131,11 +145,12 @@ export class CommandRunner extends Observable {
   }
 
   /**
-   * A scanned credential for the tier's card: an `SGNE1` card enrolls the
-   * low tier over the air, an `SGNK1` credential is installed without any
-   * traffic, and anything else is refused.
+   * A scanned credential for the tier's card. An `SGNE1` card enrolls the low
+   * tier over the air. An `SGNK1` credential is installed with no traffic.
+   * Anything else is refused. The device the credential names becomes the
+   * selected device.
    */
-  async provision(device: Advertisement | null, tier: Tier, text: string): Promise<void> {
+  async provision(tier: Tier, text: string): Promise<void> {
     const trimmed = text.trim();
     if (trimmed.length === 0) {
       this.toasts.error('Scan the SGNK1 payload first.');
@@ -144,14 +159,10 @@ export class CommandRunner extends Observable {
     const card = NoiseEnrollmentPayload.parse(trimmed);
     if (card !== null) {
       if (tier !== 'low') {
-        this.toasts.warning('An enrollment QR enrolls the low tier — scan it on the low card.');
+        this.toasts.warning('An enrollment QR enrolls the low tier. Scan it on the low card.');
         return;
       }
-      if (device === null) {
-        this.toasts.error('Select the device first.');
-        return;
-      }
-      await this.enroll(device, card);
+      await this.enroll(card);
       return;
     }
     const credential = NoiseQrPayload.parse(trimmed);
@@ -160,12 +171,14 @@ export class CommandRunner extends Observable {
       return;
     }
     if (credential.tier !== tier) {
-      this.toasts.warning(`That QR is the ${credential.tier} Noise credential — scan it on the ${credential.tier} card.`);
+      this.toasts.warning(`That QR is the ${credential.tier} Noise credential. Scan it on the ${credential.tier} card.`);
       return;
     }
     try {
-      const identity = LinkIdentity.fromPrivateKey(credential.appPrivateKey);
-      await this.pairings.storeProvisioned(tier, identity, credential.devicePublicKey, credential.deviceName);
+      // The key is checked before it is stored.
+      LinkIdentity.fromPrivateKey(credential.appPrivateKey);
+      const id = await this.pairings.record(tier, credential.devicePublicKey, credential.deviceName, 'provisioned', credential.appPrivateKey);
+      this.selected.select(id, displayName(credential.deviceName));
     } catch (e) {
       this.toasts.error(describe(e));
     }
@@ -176,40 +189,46 @@ export class CommandRunner extends Observable {
    * pinned, carrying `Enroll` with the low identity's public key. The
    * enrollment key is used for this call and never stored.
    */
-  private async enroll(device: Advertisement, card: NoiseEnrollmentPayload): Promise<void> {
+  private async enroll(card: NoiseEnrollmentPayload): Promise<void> {
     if (this.busy) return;
     this.setBusy(true);
     try {
+      const device = await this.selected.find();
       const enrollmentIdentity = LinkIdentity.fromPrivateKey(card.enrollmentPrivateKey);
       const security = new LinkSecurity(enrollmentIdentity, card.devicePublicKey);
-      const lowPublicKey = this.pairings.credential('low')!.identity.publicKey;
-      await this.session(device, security, (v) => v.enroll(lowPublicKey));
-      await this.pairings.record('low', card.devicePublicKey, card.deviceName ?? device.localName, 'enrolled');
+      const lowPublicKey = this.pairings.publicKey('low');
+      await this.session(security, (v) => v.enroll(lowPublicKey));
+      const id = await this.pairings.record('low', card.devicePublicKey, card.deviceName ?? advertisedName(device), 'enrolled');
+      this.selected.select(id, device.localName);
     } catch (e) {
-      console.log(`Enrollment failed against '${device.localName}': ${describe(e)}`);
+      console.log(`Enrollment failed against '${this.selected.name ?? ''}': ${describe(e)}`);
       this.toasts.error(describe(e));
     } finally {
       this.setBusy(false);
     }
   }
 
-  /** `Unpair` on the pinned session, then the local pin is cleared even if the device call failed. */
-  async unpair(device: Advertisement | null, tier: Tier): Promise<void> {
-    if (device === null || this.busy) return;
-    const credential = this.pairings.credential(tier);
-    if (credential === null || credential.deviceKey === null) {
+  /**
+   * Sends `Unpair` on the pinned session, then deletes the local pairing even
+   * if the call failed. The board can be cleared by its button or over USB, and
+   * a pairing the device no longer holds would block the next session.
+   */
+  async unpair(tier: Tier): Promise<void> {
+    if (this.busy) return;
+    const id = this.selected.id;
+    if (id === null || this.pairings.pairing(id, tier) === null) {
       this.toasts.error('Not paired.');
       return;
     }
     this.setBusy(true);
     try {
-      await this.session(device, this.pairings.security(tier), (v) => v.unpair());
+      await this.session(this.pairings.security(id, tier), (v) => v.unpair());
     } catch (e) {
       console.log(`Device-side unpair (${tierInfo[tier].logName}) failed; clearing the local pairing anyway: ${describe(e)}`);
     } finally {
       this.setBusy(false);
     }
-    await this.pairings.clear(tier);
+    await this.pairings.clear(id, tier);
     this.results.set(tier, '');
     this.notify();
   }
@@ -218,4 +237,12 @@ export class CommandRunner extends Observable {
     this.busy = value;
     this.notify();
   }
+}
+
+/**
+ * The name to store for a device: the name it advertised, or null when it
+ * advertised none, which leaves the name the app already has.
+ */
+function advertisedName(device: Advertisement): string | null {
+  return device.localName === BlueConnectConstants.anonymousDeviceName ? null : device.localName;
 }

@@ -1,11 +1,10 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 //
-// Extends app.json with the account-specific signing value:
-// signing.local.json (gitignored, copied from signing.local.json.example)
-// carries the Apple team id, and `expo prebuild` writes it into the
-// generated Xcode project as DEVELOPMENT_TEAM. Without the file the project
-// generates unsigned, and a device build then fails at signing.
+// Adds the Apple team id to app.json. signing.local.json (gitignored, copied
+// from signing.local.json.example) holds it, and `expo prebuild` writes it into
+// the generated Xcode project. Without the file a device build fails at
+// signing.
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';

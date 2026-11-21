@@ -9,17 +9,10 @@ using StonyGrey.BlueConnect.Secure;
 
 namespace StonyGrey.BlueConnect.Provision.Reference;
 
-// FROZEN REFERENCE ORACLE — do not modify. This is the hand-rolled Noise
-// implementation that was verified on-air against the Verdigris firmware
-// before production moved to Torann. `lib/device interop` runs Torann against
-// it, both roles, so any dialect drift fails here instead of on a board.
-
 /// <summary>
-/// Minimal implementation of the Noise Protocol Framework (revision 34) for the
-/// single suite Noise_XX_25519_AESGCM_SHA256, structured after the spec's
-/// CipherState/SymmetricState/HandshakeState objects. XX gives mutual
-/// authentication (both static keys are exchanged and proven inside the
-/// handshake) and forward secrecy (fresh ephemerals per session).
+/// A small implementation of the Noise Protocol Framework (revision 34) for
+/// Noise_XX_25519_AESGCM_SHA256, laid out after the specification's
+/// CipherState, SymmetricState, and HandshakeState.
 /// </summary>
 public static class Noise
 {
@@ -216,7 +209,7 @@ public sealed class SymmetricState : IDisposable
 ///   -&gt; e
 ///   &lt;- e, ee, s, es
 ///   -&gt; s, se
-/// Messages 2 and 3 carry a one-byte payload (see <see cref="SecureLink.HandshakePayload"/>).
+/// Messages 2 and 3 carry an empty payload (see <see cref="SecureLink.HandshakePayload"/>).
 /// </summary>
 public sealed class HandshakeState : IDisposable
 {

@@ -15,10 +15,11 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
         case connect, disconnect, services, characteristics, write
     }
 
-    public let advertisement: Advertisement
+    /// The advertisement this peripheral was created from.
+    private let initial: Advertisement
     private let scanner: CoreBluetoothScanner
     private let central: CBCentralManager
-    private let cb: CBPeripheral
+    private var native: CBPeripheral
     private let options: BlueConnectOptions
     private let serviceUuid: CBUUID
     private let rxUuid: CBUUID
@@ -36,14 +37,37 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
     init(scanner: CoreBluetoothScanner, central: CBCentralManager, cb: CBPeripheral, advertisement: Advertisement, options: BlueConnectOptions) {
         self.scanner = scanner
         self.central = central
-        self.cb = cb
-        self.advertisement = advertisement
+        native = cb
+        initial = advertisement
         self.options = options
         serviceUuid = CBUUID(string: options.serviceUuid)
         rxUuid = CBUUID(string: options.rxCharacteristicUuid)
         txUuid = CBUUID(string: options.txCharacteristicUuid)
         super.init()
     }
+
+    /// The scanner's id for the device, which a recognized device keeps at
+    /// every address.
+    var id: String { initial.id }
+
+    /// The device's latest advertisement. Once the scanner has dropped the
+    /// device, it is the advertisement this peripheral was created from.
+    public var advertisement: Advertisement {
+        scanner.current(initial.id) ?? initial
+    }
+
+    /// The `CBPeripheral` of the current or the last connect attempt.
+    private var cb: CBPeripheral {
+        lock.lock()
+        defer { lock.unlock() }
+        return native
+    }
+
+    /// How recent the last advertisement must be for a connect to start at
+    /// once, and how long a connect waits to hear the device otherwise. Both
+    /// values were found by trial.
+    private static let heardWithin: Duration = .seconds(2)
+    private static let waitToBeHeard: Duration = .seconds(3)
 
     public var isConnected: Bool {
         lock.lock()
@@ -63,7 +87,7 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
             throw BlueConnectError.invalidOperation("The peripheral has been closed.")
         }
         let name = advertisement.localName
-        let id = advertisement.id
+        let id = initial.id
         let scanner = self.scanner
         try await ConnectRetry.run(
             options: options, name: name,
@@ -75,7 +99,18 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
     }
 
     private func connectOnce(_ timeout: Duration) async throws {
-        scanner.register(self)
+        // The device changes address from time to time and does not advertise
+        // while connected, so the `CBPeripheral` of an old advertisement may be
+        // for an address it has left. The attempt waits a moment to hear the
+        // device again, then goes ahead with what it has.
+        if scanner.isScanning {
+            _ = await scanner.seenSince(
+                initial.id, Date().addingTimeInterval(-Self.heardWithin.seconds), timeout: Self.waitToBeHeard)
+        }
+        // A recognized device is a new `CBPeripheral` after it changes
+        // address, so the newest one is taken for each attempt.
+        let target = takeNewestNative()
+        scanner.register(self, native: target)
         do {
             try await withTimeout(timeout) { try await self.connectCore() }
             setConnected(true)
@@ -90,6 +125,7 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
     }
 
     private func connectCore() async throws {
+        let cb = self.cb
         cb.delegate = self
         try await wait(.connect) { central.connect(cb, options: nil) }
         try await wait(.services) { cb.discoverServices([serviceUuid]) }
@@ -217,6 +253,19 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
     }
 
     // MARK: Locked state
+
+    /// Replaces `native` with the `CBPeripheral` the device was last
+    /// discovered as, and returns it.
+    private func takeNewestNative() -> CBPeripheral {
+        let newest = scanner.native(initial.id)
+        lock.lock()
+        defer { lock.unlock() }
+        if let newest, newest !== native {
+            native.delegate = nil
+            native = newest
+        }
+        return native
+    }
 
     private func setCharacteristics(rx: CBCharacteristic, tx: CBCharacteristic) {
         lock.lock()

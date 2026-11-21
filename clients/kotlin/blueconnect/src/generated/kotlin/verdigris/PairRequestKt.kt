@@ -12,10 +12,9 @@ public inline fun pairRequest(block: verdigris.PairRequestKt.Dsl.() -> kotlin.Un
   verdigris.PairRequestKt.Dsl._create(verdigris.Verdigris.PairRequest.newBuilder()).apply { block() }._build()
 /**
  * ```
- * Pairing ceremony (only meaningful inside a secure session): the device arms
- * a confirmation window and succeeds once its button is pressed, pinning the
- * session's client key into the requested privilege slot (one pinned client
- * per tier). Unpair clears the caller's own slot.
+ * Pairing, inside a secure session. The device waits for its button and then
+ * pins the session's client key into the requested slot. Unpair clears the
+ * caller's own slot.
  * ```
  *
  * Protobuf type `verdigris.PairRequest`

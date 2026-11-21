@@ -4,19 +4,22 @@
 import BlueConnect
 import SwiftUI
 
-/// The scan list: name, identifier, the padlock for an advertised pairing,
-/// and RSSI, strongest first. Tapping a row hands the device to `onSelect`,
-/// which opens its pages.
+/// The Devices tab: the devices that are advertising, each with its name, id,
+/// the tiers the app is paired in, a padlock for an advertised pairing, and
+/// RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
+/// Tapping a row selects the device and opens the Noise tab.
 struct ScanView: View {
     @Environment(AppModel.self) private var model
-    let onSelect: (Advertisement) -> Void
 
     var body: some View {
         List(model.devices) { device in
             Button {
-                onSelect(device)
+                model.selectedDevice.select(id: device.id, name: device.localName)
+                model.tab = .noise
             } label: {
-                DeviceRow(device: device, isSelected: device.id == model.selected?.id)
+                DeviceRow(
+                    device: device, pairedAs: pairedAs(model.pairings.device(device.id)),
+                    isSelected: device.id == model.selectedDevice.id)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("device-row")
@@ -42,12 +45,19 @@ struct ScanView: View {
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("build-label")
         }
-        .navigationTitle("Select a device")
+    }
+
+    /// The tiers the app is paired with the device in, as a label; nil when
+    /// it is not paired.
+    private func pairedAs(_ device: PairedDevice?) -> String? {
+        guard let device else { return nil }
+        return device.low != nil && device.high != nil ? "paired: low + high" : device.low != nil ? "paired: low" : "paired: high"
     }
 }
 
 struct DeviceRow: View {
     let device: Advertisement
+    let pairedAs: String?
     let isSelected: Bool
 
     var body: some View {
@@ -60,6 +70,13 @@ struct DeviceRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            if let pairedAs {
+                Text(pairedAs)
+                    .font(.caption)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Color.green.opacity(0.25), in: Capsule())
+            }
             Image(systemName: device.isSecured ? "lock.fill" : "lock.open")
                 .foregroundStyle(device.isSecured ? .green : .secondary)
                 .help(device.isSecured ? "Paired. Only the pinned client is accepted" : "Not paired. Any client can open an encrypted session")
@@ -77,5 +94,7 @@ struct DeviceRow: View {
             }
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([device.localName, device.id, pairedAs].compactMap { $0 }.joined(separator: ", "))
     }
 }

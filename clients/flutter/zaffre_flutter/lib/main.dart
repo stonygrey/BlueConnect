@@ -3,10 +3,11 @@
 
 import 'package:blueconnect/blueconnect.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 
 import 'data/credential_store.dart';
-import 'data/device_selection.dart';
+import 'data/selected_device.dart';
 import 'data/pairing_repository.dart';
 import 'domain/command_runner.dart';
 import 'domain/soak_loop.dart';
@@ -25,21 +26,25 @@ void main() {
 Widget buildApp() {
   const options = BlueConnectOptions();
   final scanner = BackendScanner(options: options);
-  final selection = DeviceSelection();
-  final pairings = PairingRepository(SecureCredentialStore());
+  final pairings = PairingRepository(SecureCredentialStore(), scanner, getApplicationSupportDirectory);
+  final selected = SelectedDevice(scanner, pairings);
   final toasts = Toasts();
-  final commands = CommandRunner(scanner, options, pairings, toasts);
-  final loop = SoakLoop(scanner, options, pairings);
+  final commands = CommandRunner(scanner, options, pairings, selected, toasts);
+  final loop = SoakLoop(scanner, options, pairings, selected);
+  final scan = ScanViewModel(scanner, selected)..start();
+  // The pairings load asynchronously. Once they are loaded, the last
+  // selected paired device is selected again and its command tab is opened.
+  pairings.load().then((_) async => scan.openRestored(await selected.restore()));
   return MultiProvider(
     providers: [
       Provider<Toasts>.value(value: toasts),
       ChangeNotifierProvider<PairingRepository>.value(value: pairings),
-      ChangeNotifierProvider<DeviceSelection>.value(value: selection),
+      ChangeNotifierProvider<SelectedDevice>.value(value: selected),
       ChangeNotifierProvider<CommandRunner>.value(value: commands),
       ChangeNotifierProvider<SoakLoop>.value(value: loop),
-      ChangeNotifierProvider(create: (_) => ScanViewModel(scanner, selection)..start()),
-      ChangeNotifierProvider(create: (_) => NoiseViewModel(selection, pairings, commands, loop, toasts)),
-      ChangeNotifierProvider(create: (_) => LoopViewModel(selection, loop)),
+      ChangeNotifierProvider<ScanViewModel>.value(value: scan),
+      ChangeNotifierProvider(create: (_) => NoiseViewModel(selected, pairings, commands, loop, toasts)),
+      ChangeNotifierProvider(create: (_) => LoopViewModel(selected, loop)),
     ],
     child: const ZaffreApp(),
   );

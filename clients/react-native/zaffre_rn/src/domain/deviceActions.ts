@@ -3,7 +3,7 @@
 
 import { utf8Decode, utf8Encode } from '@stonygrey/blueconnect';
 
-import type { DeviceSelection } from '../data/deviceSelection';
+import type { SelectedDevice } from '../data/selectedDevice';
 import type { PairingRepository, Tier } from '../data/pairingRepository';
 import type { CommandRunner } from './commandRunner';
 import type { SoakLoop } from './soakLoop';
@@ -16,7 +16,7 @@ import type { Toasts } from './toasts';
  */
 export class DeviceActions {
   constructor(
-    private readonly selection: DeviceSelection,
+    private readonly selected: SelectedDevice,
     private readonly pairings: PairingRepository,
     private readonly commands: CommandRunner,
     private readonly loop: SoakLoop,
@@ -25,24 +25,29 @@ export class DeviceActions {
 
   /** Commands and pairing are allowed when a device is selected, the credentials are loaded, nothing else is running, and the loop is stopped. */
   get canRun(): boolean {
-    return this.selection.value !== null && this.pairings.isLoaded && !this.commands.isBusy && !this.loop.isRunning;
+    return this.selected.id !== null && this.canScan;
+  }
+
+  /** A QR can be scanned with no device selected, because an SGNK1 credential names its device. */
+  get canScan(): boolean {
+    return this.pairings.isLoaded && !this.commands.isBusy && !this.loop.isRunning;
   }
 
   pair(tier: Tier): Promise<void> {
-    return this.commands.pair(this.selection.value, tier);
+    return this.commands.pair(tier);
   }
 
   unpair(tier: Tier): Promise<void> {
-    return this.commands.unpair(this.selection.value, tier);
+    return this.commands.unpair(tier);
   }
 
   /** A scanned SGNK1 or SGNE1 payload for the tier's card. */
   provision(tier: Tier, text: string): Promise<void> {
-    return this.commands.provision(this.selection.value, tier, text);
+    return this.commands.provision(tier, text);
   }
 
   async readSerial(tier: Tier): Promise<void> {
-    const name = await this.commands.run(this.selection.value, tier, (v) => v.getSerialNumber());
+    const name = await this.commands.run(tier, (v) => v.getSerialNumber());
     if (name !== null) this.toasts.info(`Advertising as '${name}'`);
   }
 
@@ -53,22 +58,22 @@ export class DeviceActions {
       this.toasts.error('Serial number must be a whole number from 1 to 65535.');
       return false;
     }
-    const name = await this.commands.run(this.selection.value, tier, (v) => v.setSerialNumber(serial));
+    const name = await this.commands.run(tier, (v) => v.setSerialNumber(serial));
     if (name === null) return false;
     this.toasts.info(`Now advertising as '${name}'`);
     return true;
   }
 
   readLed(tier: Tier): Promise<void> {
-    return this.commands.readLed(this.selection.value, tier);
+    return this.commands.readLed(tier);
   }
 
   tapLed(tier: Tier): Promise<void> {
-    return this.commands.tapLed(this.selection.value, tier);
+    return this.commands.tapLed(tier);
   }
 
   async echo(tier: Tier, text: string): Promise<void> {
-    const reply = await this.commands.run(this.selection.value, tier, (v) => v.echo(utf8Encode(text)));
+    const reply = await this.commands.run(tier, (v) => v.echo(utf8Encode(text)));
     if (reply !== null) {
       const echoed = utf8Decode(reply);
       if (echoed.length > 0) this.toasts.info(echoed);

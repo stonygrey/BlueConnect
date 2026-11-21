@@ -1,6 +1,7 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+import '../secure/advertising_identity.dart';
 import 'advertisement.dart';
 import 'ble_peripheral.dart';
 
@@ -21,6 +22,12 @@ abstract interface class BleScanner {
 
   bool get isScanning;
 
+  /// The token keys of the app's pairings, one per device and tier. A device
+  /// whose tokens match one is listed under that key's device id at every
+  /// address. Set the list again whenever a pairing changes.
+  List<IdentityKey> get identityKeys;
+  set identityKeys(List<IdentityKey> value);
+
   /// Starts scanning. Completes once the radio is on and the scan is running.
   Future<void> start();
 
@@ -29,6 +36,13 @@ abstract interface class BleScanner {
 
   /// When [id] was last seen, or null once it has expired from the cache.
   DateTime? lastSeen(String id);
+
+  /// The device's latest advertisement, or null when it is not in the cache.
+  Advertisement? current(String id);
+
+  /// Waits until the device has advertised at or after [since]. Completes
+  /// with false when it has not done so within [timeout].
+  Future<bool> seenSince(String id, DateTime since, Duration timeout);
 
   /// A peripheral for a device still in the cache. Throws [StateError] once
   /// the entry has expired.

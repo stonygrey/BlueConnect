@@ -8,9 +8,14 @@ import os
 
 let appLogger = Logger(subsystem: "com.stonygrey.zaffre.swift", category: "app")
 
+/// The five tabs, in the order they are shown.
+enum AppTab: Hashable {
+    case devices, noise, high, low, loop
+}
+
 /// The root model: the scanner, the device list sampled from it every 500 ms,
-/// the selected device, and the objects that own pairing, commands, the soak
-/// loop, and toasts.
+/// the open tab, and the objects that hold the pairings, the selected device,
+/// commands, the soak loop, and toasts.
 @MainActor
 @Observable
 final class AppModel {
@@ -18,28 +23,40 @@ final class AppModel {
     let scanner: CoreBluetoothScanner
     let toasts = Toasts()
     let pairings: Pairings
+    let selectedDevice: SelectedDevice
     let commands: CommandRunner
     let loop: SoakLoop
 
-    /// Devices seen within the expiry window, strongest signal first.
+    /// Devices seen within the expiry window. Devices that advertise a
+    /// serial number come first, by name, and the rest follow by id.
     private(set) var devices: [Advertisement] = []
-    /// The device the user tapped, refreshed from the scan so that a renamed
-    /// device or a changed status byte shows on every tab.
-    var selected: Advertisement?
+    var tab: AppTab
     private(set) var scanFailure: String?
     private var sampling: Task<Void, Never>?
 
     init() {
         scanner = CoreBluetoothScanner(options: options)
-        pairings = Pairings(store: CredentialStores.platformDefault())
-        commands = CommandRunner(scanner: scanner, options: options, pairings: pairings, toasts: toasts)
-        loop = SoakLoop(scanner: scanner, options: options, pairings: pairings)
+        pairings = Pairings(store: CredentialStores.platformDefault(), scanner: scanner)
+        selectedDevice = SelectedDevice(scanner: scanner, pairings: pairings)
+        commands = CommandRunner(
+            scanner: scanner, options: options, pairings: pairings, selectedDevice: selectedDevice, toasts: toasts)
+        loop = SoakLoop(scanner: scanner, options: options, pairings: pairings, selectedDevice: selectedDevice)
+        // The app opens on the commands of the paired device it last worked
+        // with. With no such device it opens on the device list.
+        let restored = selectedDevice.paired
+        tab = restored?.high != nil ? .high : restored?.low != nil ? .low : .devices
+    }
+
+    /// The selected device's entry in the scan list; nil when no device is
+    /// selected or the selected device is not advertising.
+    var advertising: Advertisement? {
+        devices.first { $0.id == selectedDevice.id }
     }
 
     /// Commands and pairing are allowed when a device is selected, nothing
     /// else is running, and the loop is stopped.
     var canRun: Bool {
-        selected != nil && !commands.isBusy && !loop.isRunning
+        selectedDevice.id != nil && !commands.isBusy && !loop.isRunning
     }
 
     func start() {
@@ -59,9 +76,14 @@ final class AppModel {
     }
 
     private func sample() {
-        devices = scanner.peripherals.sorted { $0.rssi.valueDbm > $1.rssi.valueDbm }
-        if let selected, let fresh = devices.first(where: { $0.id == selected.id }) {
-            self.selected = fresh
+        let anonymous = BlueConnectConstants.anonymousDeviceName
+        devices = scanner.peripherals.sorted { a, b in
+            let aNamed = a.localName != anonymous
+            let bNamed = b.localName != anonymous
+            if aNamed != bNamed {
+                return aNamed
+            }
+            return aNamed ? (a.localName, a.id) < (b.localName, b.id) : a.id < b.id
         }
     }
 }

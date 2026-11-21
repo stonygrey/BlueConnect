@@ -6,10 +6,9 @@ using System.Security.Cryptography;
 namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
-/// A party's long-term link identity: an X25519 static key pair. Identity is
-/// the key itself. Trust is established by the pairing ceremony (mutual key
-/// pinning gated by a button press on the device). An optional client
-/// endorsement cert binds this key to a CA; it does not grant privilege.
+/// A long-term link identity: an X25519 static key pair. The key is the
+/// identity. Trust comes from the pairing ceremony, in which both sides pin
+/// each other's key after a button press on the device.
 /// </summary>
 public sealed class LinkIdentity
 {
@@ -36,12 +35,10 @@ public sealed class LinkIdentity
 }
 
 /// <summary>
-/// Link-security settings for one session. A null <see cref="PinnedPeerKey"/>
-/// accepts any peer (used only during the pairing ceremony, where trust is
-/// established by the device-side button press); otherwise the handshake fails
-/// unless the peer proves possession of exactly the pinned key.
-/// <see cref="Endorsement"/> is an optional compact endorsement of
-/// <see cref="Identity"/>'s static public key; when present it is carried
-/// in Noise XX message 3. It does not grant privilege.
+/// Link security for one session. A null <see cref="PinnedPeerKey"/> accepts
+/// any peer, which is used only during the pairing ceremony. Otherwise the
+/// handshake fails unless the peer proves the pinned key. <see
+/// cref="Endorsement"/> is an optional endorsement of <see cref="Identity"/>,
+/// sent in Noise XX message 3.
 /// </summary>
 public sealed record LinkSecurity(LinkIdentity Identity, byte[]? PinnedPeerKey, byte[]? Endorsement = null);

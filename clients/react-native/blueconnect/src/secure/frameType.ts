@@ -5,7 +5,7 @@ import { BleTransportError } from '../abstractions/errors';
 
 /**
  * The one-byte frame type in front of every reassembled message
- * (`documents/noise-security.md`, "Wire framing").
+ * (`documents/security.md`, "Wire framing").
  */
 export const FrameType = {
   plaintext: 0x00,

@@ -2,16 +2,10 @@
 // SPDX-License-Identifier: MIT
 //
 // Expo config plugin that makes the generated iOS app adopt the UIScene
-// lifecycle. UIKit in the iOS 27 SDK stops an app at launch when it has no
-// scene manifest and no scene delegate (the trap is named
-// `UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption`), and the
-// app delegate that `expo prebuild` writes for Expo SDK 57 creates its
-// window the old way. `ios/` is generated, so the change is made here on
-// every prebuild rather than edited into the generated files: the manifest
-// goes into Info.plist, SceneDelegate.swift is written next to
-// AppDelegate.swift and added to the target, and the window creation is
-// removed from AppDelegate.swift, because the scene delegate creates the
-// window for its scene and starts React Native in it.
+// lifecycle, which the iOS 27 SDK requires at launch. `ios/` is generated, so
+// the change is made here on every prebuild: the scene manifest goes into
+// Info.plist, SceneDelegate.swift is added to the target, and the window
+// creation is removed from AppDelegate.swift.
 const { withDangerousMod, withInfoPlist, withXcodeProject, IOSConfig } = require('expo/config-plugins');
 const fs = require('fs');
 const path = require('path');

@@ -6,17 +6,18 @@ using StonyGrey.BlueConnect.Abstractions;
 namespace StonyGrey.BlueConnect.Droid;
 
 /// <summary>
-/// Android advertisement. A plain managed record: everything is copied out of
-/// the Java <c>ScanResult</c> (which is then disposed) at discovery time, so
-/// clients never hold — or need to dispose — Java peer objects. <see cref="Id"/>
-/// is the device MAC, which is all that's needed to reconnect later via
-/// <c>BluetoothAdapter.GetRemoteDevice</c>.
+/// Android advertisement, a plain managed record. Everything is copied out of
+/// the Java <c>ScanResult</c> at discovery, so clients hold no Java objects.
+/// <see cref="PlatformId"/> is the device address, which
+/// <c>BluetoothAdapter.GetRemoteDevice</c> needs to connect.
 /// </summary>
 internal sealed record Advertisement(
     string Id,
+    string PlatformId,
     string LocalName,
     bool IsConnectable,
     bool IsSecured,
+    ReadOnlyMemory<byte> IdentityTokens,
     Rssi Rssi,
     DateTimeOffset Timestamp) : IAdvertisement
 {

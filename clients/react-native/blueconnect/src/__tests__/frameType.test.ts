@@ -26,10 +26,10 @@ test('split rejects an empty message', () => {
 
 test('handshake lengths match the wire format', () => {
   expect(SecureLink.handshakeMessage1Length).toBe(32);
-  expect(SecureLink.handshakeMessage2Length).toBe(97);
-  expect(SecureLink.handshakeMessage3Length).toBe(65);
-  expect(SecureLink.ikHandshakeMessage1Length).toBe(97);
-  expect(SecureLink.ikHandshakeMessage2Length).toBe(49);
+  expect(SecureLink.handshakeMessage2Length).toBe(96);
+  expect(SecureLink.handshakeMessage3Length).toBe(64);
+  expect(SecureLink.ikHandshakeMessage1Length).toBe(96);
+  expect(SecureLink.ikHandshakeMessage2Length).toBe(48);
   expect(VerdigrisPeripheral.maxEncodedRequest).toBe(2287);
 });
 

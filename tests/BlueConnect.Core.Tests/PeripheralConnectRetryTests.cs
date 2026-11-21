@@ -184,9 +184,11 @@ public class PeripheralConnectRetryTests
         private sealed class Ad(DateTimeOffset timestamp) : IAdvertisement
         {
             public string Id => "00:11:22:33:44:55";
+            public string PlatformId => Id;
             public string LocalName => "fake";
             public bool IsConnectable => true;
             public bool IsSecured => false;
+            public ReadOnlyMemory<byte> IdentityTokens => default;
 
             public Rssi Rssi => new(-50, -50, -50);
             public DateTimeOffset Timestamp => timestamp;

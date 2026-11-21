@@ -7,24 +7,28 @@ import type { Advertisement } from '@stonygrey/blueconnect';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { pairedAs } from '../data/pairingRepository';
 import { useApp } from '../state/container';
 import { useObservable } from '../state/observable';
+import { Chip } from './DeviceHeader';
 import { usePalette } from './theme';
 import { Body, Caption, Card, Title } from './widgets';
 
 /**
- * The scan list: name, identifier, padlock, and RSSI,
- * strongest first. Tapping a row selects it and hands it to `onSelect`,
- * which opens the device's pages.
+ * The Devices tab: the devices that are advertising, each with its name, id,
+ * the tiers the app is paired in, a padlock for an advertised pairing, and
+ * RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
+ * Tapping a row selects the device and calls `onSelect`, which opens the Noise
+ * tab.
  */
 export function ScanScreen({ onSelect }: { onSelect: (device: Advertisement) => void }) {
   const app = useApp();
   useObservable(app.scan);
-  useObservable(app.selection);
+  useObservable(app.selected);
+  useObservable(app.pairings);
   const palette = usePalette();
   const insets = useSafeAreaInsets();
   const { devices, scanFailure } = app.scan;
-  const selected = app.selection.value;
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
       <View style={styles.header}>
@@ -46,9 +50,13 @@ export function ScanScreen({ onSelect }: { onSelect: (device: Advertisement) => 
           data={devices}
           keyExtractor={(device) => device.id}
           contentContainerStyle={styles.list}
-          renderItem={({ item }) => (
+          renderItem={({ item }) => {
+            const paired = app.pairings.device(item.id);
+            const mark = paired ? pairedAs(paired) : null;
+            return (
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={[item.localName, item.id, mark].filter(Boolean).join(', ')}
               testID="device-row"
               onPress={() => {
                 app.scan.select(item);
@@ -60,13 +68,15 @@ export function ScanScreen({ onSelect }: { onSelect: (device: Advertisement) => 
                   <Body>{item.localName}</Body>
                   <Caption>{item.id}</Caption>
                 </View>
+                {mark ? <Chip text={mark} color={palette.success} /> : null}
                 <Ionicons name={item.isSecured ? 'lock-closed' : 'lock-open'} size={18} color={item.isSecured ? palette.success : palette.muted} />
                 {item.isConnectable ? null : <Caption color={palette.warning}> not connectable</Caption>}
                 <Text style={[styles.rssi, { color: palette.text }]}>{item.rssi.valueDbm} dBm</Text>
-                {item.id === selected?.id ? <Ionicons name="checkmark" size={18} color={palette.primary} /> : null}
+                {item.id === app.selected.id ? <Ionicons name="checkmark" size={18} color={palette.primary} /> : null}
               </Card>
             </Pressable>
-          )}
+            );
+          }}
         />
       )}
       <Caption testID="build-label" style={[styles.build, { bottom: insets.bottom + 6 }]}>

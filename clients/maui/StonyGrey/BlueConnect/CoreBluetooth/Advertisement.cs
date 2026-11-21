@@ -7,9 +7,11 @@ namespace StonyGrey.BlueConnect.CoreBluetooth;
 
 internal sealed record Advertisement(
     string Id,
+    string PlatformId,
     string LocalName,
     bool IsConnectable,
     bool IsSecured,
+    ReadOnlyMemory<byte> IdentityTokens,
     Rssi Rssi,
     DateTimeOffset Timestamp) : IAdvertisement
 {

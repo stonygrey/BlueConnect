@@ -9,13 +9,13 @@ import '../abstractions/ble_peripheral.dart';
 import '../abstractions/exceptions.dart';
 import '../core/io_log.dart';
 import '../core/segment_link.dart';
+import 'client_endorsement.dart';
 import 'frame_type.dart';
 import 'link_protocol.dart';
 
-/// Encrypted, mutually authenticated link over a peripheral, as initiator.
-/// An initiator holding a pinned peer key opens with Noise IK; otherwise
-/// Noise XX runs. After the handshake every message is AEAD-sealed as a
-/// `0x02` frame. This is the initiator half only; the responder half is the
+/// Encrypted, mutually authenticated link over a peripheral, as initiator. With
+/// a pinned peer key it opens with Noise IK. Otherwise Noise XX runs. After the
+/// handshake every message is sealed as a `0x02` frame. The responder is the
 /// firmware, and the tests use Torann's responder.
 final class SecureLink {
   SecureLink(BlePeripheral peripheral, int maxFrame, this._security) : _segments = SegmentLink(peripheral, maxFrame);
@@ -23,14 +23,17 @@ final class SecureLink {
   /// Bound into the handshake transcript. Framing is below this layer.
   static final prologue = Uint8List.fromList('BlueConnectLink/1'.codeUnits);
 
-  /// Messages 2 and 3 carry this single ignored byte instead of an empty
-  /// payload: Android's native AES-GCM rejects zero-length inputs.
-  static final handshakePayload = Uint8List.fromList([0x5A]);
+  /// The handshake payload, which is empty.
+  static final handshakePayload = Uint8List(0);
   static const handshakeMessage1Length = LinkProtocol.keyLength;
-  static const handshakeMessage2Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + 1 + LinkProtocol.tagLength;
-  static const handshakeMessage3Length = LinkProtocol.keyLength + LinkProtocol.tagLength + 1 + LinkProtocol.tagLength;
-  static const ikHandshakeMessage1Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + 1 + LinkProtocol.tagLength;
-  static const ikHandshakeMessage2Length = LinkProtocol.keyLength + 1 + LinkProtocol.tagLength;
+  static const handshakeMessage2Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + LinkProtocol.tagLength;
+  static const handshakeMessage3Length = LinkProtocol.keyLength + LinkProtocol.tagLength + LinkProtocol.tagLength;
+
+  /// Message 3 when its payload is an endorsement.
+  static const handshakeMessage3EndorsedLength =
+      LinkProtocol.keyLength + LinkProtocol.tagLength + ClientEndorsement.blobLength + LinkProtocol.tagLength;
+  static const ikHandshakeMessage1Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + LinkProtocol.tagLength;
+  static const ikHandshakeMessage2Length = LinkProtocol.keyLength + LinkProtocol.tagLength;
 
   final SegmentLink _segments;
   final LinkSecurity _security;
@@ -79,7 +82,11 @@ final class SecureLink {
         final read2 = await _step(() => state.readMessage(message2));
         _expectHandshakePayload(read2.payload);
         _verifyPeer(await state.remoteStaticPublicKey());
-        final message3 = await _step(() => state.writeMessage(handshakePayload));
+        // The endorsement goes in XX message 3 only. An IK handshake has
+        // no message 3 and always sends the single byte.
+        final endorsement = _security.endorsement;
+        final payload3 = endorsement != null && ClientEndorsement.isBlob(endorsement) ? endorsement : handshakePayload;
+        final message3 = await _step(() => state.writeMessage(payload3));
         await _writeTyped(FrameType.handshake, message3.message);
         split = message3.transport;
       }

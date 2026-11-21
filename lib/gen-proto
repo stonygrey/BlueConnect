@@ -3,22 +3,15 @@
 # SPDX-License-Identifier: MIT
 #
 # Generates the Swift, Java/Kotlin, Dart, and TypeScript code for
-# proto/verdigris.proto into the four native clients under clients/. The C#
-# and nanopb code are generated at build time by their own toolchains; these
-# four are checked in because SwiftPM, Gradle, pub, and npm have no
-# equivalent of the C# protobuf build integration that is free of extra
-# plugins.
+# proto/verdigris.proto into the four native clients, where it is checked in.
+# The C# and nanopb code are generated at build.
 #
 #   lib/gen-proto          regenerate in place
-#   lib/gen-proto --check  regenerate into a temporary folder and fail if
-#                          the checked-in code differs
+#   lib/gen-proto --check  fail if the checked-in code is stale
 #
-# Tools: protoc and protoc-gen-swift from Homebrew, protoc-gen-dart from
-# `dart pub global activate protoc_plugin` (needs dart on the PATH; the
-# Flutter SDK is at ~/development/flutter/bin on Eamonn's Mac), and
-# protoc-gen-es from the React Native workspace's node_modules (installed
-# by `npm install` in clients/react-native). The Java and Kotlin
-# generators are built into protoc.
+# Tools: protoc and protoc-gen-swift from Homebrew, protoc-gen-dart from `dart
+# pub global activate protoc_plugin`, and protoc-gen-es from `npm install` in
+# clients/react-native.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

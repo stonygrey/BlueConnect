@@ -4,14 +4,17 @@
 import BlueConnect
 import Foundation
 
-/// The Loop tab: connect, echo, disconnect, over and over, with the
-/// high-tier pairing, keeping counts and connect-time statistics.
+/// The Loop tab: connect, echo, and disconnect, repeatedly, against the
+/// selected device, with counts and connect times. It uses the high-tier
+/// pairing, or the low-tier one when there is no high. Each cycle looks the
+/// device up again, so the loop continues across address changes.
 @MainActor
 @Observable
 final class SoakLoop {
     private let scanner: any BleScanner
     private let options: BlueConnectOptions
     private let pairings: Pairings
+    private let selectedDevice: SelectedDevice
 
     private(set) var isRunning = false
     private(set) var deviceName = ""
@@ -26,13 +29,14 @@ final class SoakLoop {
     private var task: Task<Void, Never>?
     private var ticker: Task<Void, Never>?
 
-    init(scanner: any BleScanner, options: BlueConnectOptions, pairings: Pairings) {
+    init(scanner: any BleScanner, options: BlueConnectOptions, pairings: Pairings, selectedDevice: SelectedDevice) {
         self.scanner = scanner
         self.options = options
         self.pairings = pairings
+        self.selectedDevice = selectedDevice
     }
 
-    func start(_ device: Advertisement) async {
+    func start() async {
         await stop()
         tests = 0
         connectionFailures = 0
@@ -40,7 +44,7 @@ final class SoakLoop {
         minConnectMs = nil
         avgConnectMs = nil
         maxConnectMs = nil
-        deviceName = device.localName
+        deviceName = selectedDevice.name ?? ""
         started = Date()
         elapsed = .zero
         isRunning = true
@@ -50,7 +54,7 @@ final class SoakLoop {
                 self?.tick()
             }
         }
-        task = Task { await self.loop(device) }
+        task = Task { await self.loop() }
     }
 
     func stop() async {
@@ -68,11 +72,13 @@ final class SoakLoop {
         }
     }
 
-    private func loop(_ device: Advertisement) async {
+    private func loop() async {
         let clock = ContinuousClock()
         while !Task.isCancelled {
-            let security = pairings.security(for: .high)
+            let tier: Tier = selectedDevice.paired?.high == nil && selectedDevice.paired?.low != nil ? .low : .high
+            let security = pairings.security(for: selectedDevice.id, tier: tier)
             do {
+                let device = try await selectedDevice.find()
                 let peripheral = try scanner.createPeripheral(device)
                 let verdigris = VerdigrisPeripheral(peripheral: peripheral, options: options, security: security)
                 let before = clock.now

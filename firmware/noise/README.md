@@ -10,9 +10,9 @@ behind `link_iface.h`.
 | File | Concern | Host counterpart |
 |------|---------|------------------|
 | `../common/src/segment.c` | GATT segmentation; payload-blind | `Core/SegmentLink.cs` |
-| `src/link.c` | Noise XX responder: handshake, pin slots, pairing window, sealed transport | `Secure/Links.cs` + [Torann](https://www.nuget.org/packages/Torann) |
+| `src/link.c` | Noise XX responder: handshake, pin slots, pairing window, sealed transport; the advertised identity tokens | `Secure/Links.cs` + [Torann](https://www.nuget.org/packages/Torann); `Secure/AdvertisingIdentity.cs` |
 | `../common/src/verdigris.c` | nanopb dispatcher and the per-command privilege table | `Verdigris/VerdigrisPeripheral.cs` |
-| `src/pairing_ui.c` | LEDs, buttons, and the `vg info\|keygen\|cred\|set\|ca-root\|confirm\|clear\|wipe` shell | pairing card UI |
+| `src/pairing_ui.c` | LEDs, buttons, and the `vg info\|keygen\|cred\|set\|ca-root\|confirm\|clear\|pairmode\|wipe` shell | pairing card UI |
 | `../common/src/app_main.c` | Nordic peripheral_uart chassis (`LicenseRef-Nordic-5-Clause`) | none |
 | `src/main.c` | App-init shim over the shared chassis | none |
 
@@ -27,5 +27,5 @@ the SoC's TRNG.
 
 The IDL is `proto/verdigris.proto` at the repo root. CMake copies it into
 `src/` at configure time; those copies are build artifacts. Build and
-flash with `lib/flash-firmware`. Protocol: [noise-security.md](../../documents/noise-security.md).
+flash with `lib/flash-firmware`. Protocol: [security.md](../../documents/security.md).
 Toolchain: [build-deploy.md](../../documents/build-deploy.md).

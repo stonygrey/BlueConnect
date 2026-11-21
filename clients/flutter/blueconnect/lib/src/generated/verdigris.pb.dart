@@ -839,10 +839,9 @@ class LedResponse extends $pb.GeneratedMessage {
   void clearOn() => $_clearField(1);
 }
 
-/// Pairing ceremony (only meaningful inside a secure session): the device arms
-/// a confirmation window and succeeds once its button is pressed, pinning the
-/// session's client key into the requested privilege slot (one pinned client
-/// per tier). Unpair clears the caller's own slot.
+/// Pairing, inside a secure session. The device waits for its button and then
+/// pins the session's client key into the requested slot. Unpair clears the
+/// caller's own slot.
 class PairRequest extends $pb.GeneratedMessage {
   factory PairRequest({
     Privilege? privilege,
@@ -983,10 +982,8 @@ class AckResponse extends $pb.GeneratedMessage {
   static AckResponse? _defaultInstance;
 }
 
-/// Enrollment (only inside a session opened with the device's factory
-/// enrollment key, which may send nothing else): pins the caller-supplied
-/// client public key into the low-privilege slot, replacing any earlier
-/// occupant, so exactly one enrolled client holds that slot at a time.
+/// Enrollment, inside a session opened with the device's enrollment key. Pins
+/// the given client public key into the low slot, replacing any occupant.
 class EnrollRequest extends $pb.GeneratedMessage {
   factory EnrollRequest({
     $core.List<$core.int>? clientPublicKey,

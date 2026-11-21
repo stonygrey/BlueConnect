@@ -4,7 +4,7 @@
 import Foundation
 
 /// The one-byte frame type in front of every reassembled message
-/// (`documents/noise-security.md`, "Wire framing").
+/// (`documents/security.md`, "Wire framing").
 public enum FrameType {
     public static let plaintext: UInt8 = 0x00
     public static let handshake: UInt8 = 0x01

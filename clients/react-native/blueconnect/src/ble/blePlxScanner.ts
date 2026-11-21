@@ -3,23 +3,22 @@
 
 import { BleManager, State, type Device } from 'react-native-ble-plx';
 
-import type { Advertisement } from '../abstractions/advertisement';
+import { parseAdvertisedState, type AdvertisedState, type Advertisement } from '../abstractions/advertisement';
 import type { BlePeripheral } from '../abstractions/blePeripheral';
 import type { BleScanner, ScanEvent } from '../abstractions/bleScanner';
-import { BlueConnectConstants, defaultOptions, type BlueConnectOptions } from '../abstractions/blueConnectOptions';
+import { defaultOptions, displayName, type BlueConnectOptions } from '../abstractions/blueConnectOptions';
 import { BleTransportError, InvalidStateError } from '../abstractions/errors';
 import { AdvertisementRegistry } from '../core/advertisementRegistry';
 import { base64Decode } from '../core/base64';
+import type { IdentityKey } from '../secure/advertisingIdentity';
 import { withTimeout } from '../core/timeout';
 import { BlePlxPeripheral } from './blePlxPeripheral';
 
 /**
- * The scanner over react-native-ble-plx: a scan filtered on the Verdigris
- * service UUID, merged into the shared registry. The library hands over
- * the manufacturer data as the packet carries it, company id first in
- * little-endian order, so the status byte is the third byte. On iOS the
- * library reports the connectable flag; where it is absent the device is
- * reported as connectable.
+ * The scanner over react-native-ble-plx, filtered on the Verdigris service
+ * UUID. The library passes the manufacturer data as the packet carries it,
+ * company id first, so the status byte is the third byte. Where the library
+ * does not report the connectable flag, the device is reported as connectable.
  */
 export class BlePlxScanner implements BleScanner {
   /** How long `start` waits for the radio to report itself powered on. */
@@ -48,8 +47,24 @@ export class BlePlxScanner implements BleScanner {
     return this.registry.onEvent(listener);
   }
 
+  get identityKeys(): IdentityKey[] {
+    return this.registry.identityKeys;
+  }
+
+  set identityKeys(value: IdentityKey[]) {
+    this.registry.identityKeys = value;
+  }
+
   lastSeen(id: string): number | null {
     return this.registry.lastSeen(id);
+  }
+
+  current(id: string): Advertisement | null {
+    return this.registry.current(id);
+  }
+
+  seenSince(id: string, sinceMs: number, timeoutMs: number): Promise<boolean> {
+    return this.registry.seenSince(id, sinceMs, timeoutMs);
   }
 
   async start(): Promise<void> {
@@ -74,7 +89,7 @@ export class BlePlxScanner implements BleScanner {
   }
 
   createPeripheral(advertisement: Advertisement): BlePeripheral {
-    const cached = this.registry.cached(advertisement.id);
+    const cached = this.registry.current(advertisement.id);
     if (cached === null) {
       throw new InvalidStateError(`'${advertisement.localName}' (${advertisement.id}) is no longer in the scan cache.`);
     }
@@ -106,21 +121,26 @@ export class BlePlxScanner implements BleScanner {
   }
 
   private handle(device: Device): void {
-    const name = device.localName || device.name || this.registry.cached(device.id)?.localName || '(unnamed)';
-    let secured: boolean | null = null;
+    // The name comes from the advertisement only. `device.name` is the
+    // platform's cached copy of the GAP name on iOS, and it would still show
+    // a name after the device had left pairing mode.
+    const name = displayName(device.localName);
+    // A packet without the manufacturer data leaves the last status and
+    // tokens in place.
+    let state: AdvertisedState | null = null;
     const data = device.manufacturerData ? base64Decode(device.manufacturerData) : null;
     if (data && data.length >= 3) {
       const companyId = data[0] | (data[1] << 8);
       if (companyId === this.options.manufacturerCompanyId) {
-        const status = data[2];
-        secured = (status & BlueConnectConstants.securedStatusMask) !== 0;
+        state = parseAdvertisedState(data.subarray(2));
       }
     }
     this.registry.observe({
-      id: device.id,
+      id: this.registry.identify(device.id, state),
+      platformId: device.id,
       localName: name,
       isConnectable: device.isConnectable ?? true,
-      secured,
+      state,
       dbm: device.rssi ?? 0,
     });
   }

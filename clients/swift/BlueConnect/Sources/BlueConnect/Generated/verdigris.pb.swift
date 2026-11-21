@@ -10,12 +10,10 @@
 
 /// Copyright © 2026 Stony Grey LLC.
 /// SPDX-License-Identifier: MIT
-/// The Verdigris service protocol: single source of truth for both the
-/// firmware (nanopb) and the host (Google.Protobuf via Grpc.Tools).
+/// The Verdigris commands, shared by the firmware and every client.
 ///
-/// Application payloads travel as LINK_TYPE_ENCRYPTED messages after
-/// GATT segmentation (documents/ble-framing.md). Schema evolution: never
-/// reuse field numbers, only add fields.
+/// Messages travel sealed, after GATT segmentation (documents/ble-framing.md).
+/// Never reuse a field number. Only add fields.
 
 #if canImport(FoundationEssentials)
 import FoundationEssentials
@@ -312,10 +310,9 @@ public nonisolated struct Verdigris_LedResponse: Sendable {
   public init() {}
 }
 
-/// Pairing ceremony (only meaningful inside a secure session): the device arms
-/// a confirmation window and succeeds once its button is pressed, pinning the
-/// session's client key into the requested privilege slot (one pinned client
-/// per tier). Unpair clears the caller's own slot.
+/// Pairing, inside a secure session. The device waits for its button and then
+/// pins the session's client key into the requested slot. Unpair clears the
+/// caller's own slot.
 public nonisolated struct Verdigris_PairRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -348,10 +345,8 @@ public nonisolated struct Verdigris_AckResponse: Sendable {
   public init() {}
 }
 
-/// Enrollment (only inside a session opened with the device's factory
-/// enrollment key, which may send nothing else): pins the caller-supplied
-/// client public key into the low-privilege slot, replacing any earlier
-/// occupant, so exactly one enrolled client holds that slot at a time.
+/// Enrollment, inside a session opened with the device's enrollment key. Pins
+/// the given client public key into the low slot, replacing any occupant.
 public nonisolated struct Verdigris_EnrollRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for

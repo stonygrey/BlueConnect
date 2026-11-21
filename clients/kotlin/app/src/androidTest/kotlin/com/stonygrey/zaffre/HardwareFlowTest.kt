@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -22,12 +23,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Drives the app against the Verdigris DK over the real radio: pair both
- * tiers, run the High and Low commands, soak three loop cycles, and unpair.
- * It needs the board advertising, BLUETOOTH_SCAN and BLUETOOTH_CONNECT
- * granted to the app (`adb shell pm grant`), and a watcher on logcat that
- * runs `lib/device confirm` over the board's USB shell when the app logs
- * `ZAFFRE-PAIR: armed <tier>` (see `documents/clients.md`).
+ * Drives the app against a Verdigris board over the radio: select the board,
+ * pair both tiers, run the High and Low commands, run three loop cycles, and
+ * unpair. The serial number write changes the board's address, so the later
+ * steps pass only if the scanner kept the board under one id.
+ *
+ * It needs the board advertising, the Bluetooth permissions granted, and
+ * `lib/device confirm` running in a loop to stand in for the button (see
+ * `documents/clients.md`).
  */
 @RunWith(AndroidJUnit4::class)
 class HardwareFlowTest {
@@ -54,41 +57,57 @@ class HardwareFlowTest {
 
     @Test
     fun pairCommandsLoopAndUnpair() {
-        // Scan: the board is the only Verdigris device in range.
-        waitForTag("device-row", 60_000)
-        rule.onNodeWithTag("device-row").performClick()
-
-        // Pair High, then Low; the confirm comes over USB from the watcher. A
-        // tier the app still holds from earlier use is unpaired first.
-        rule.onNodeWithTag("tab-noise").performClick()
-        for (tier in listOf("high", "low")) {
-            if (nodes(hasTestTag("unpair-$tier")).isNotEmpty()) {
-                waitEnabled("unpair-$tier")
-                rule.onNodeWithTag("unpair-$tier").performClick()
-                waitForText("status-$tier", "Not paired", 45_000)
+        // Other boards may be in range, so the board under test is the row
+        // marked as paired with this app, or else the row that advertises a
+        // serial number.
+        waitForTag("tab-devices", 60_000)
+        rule.onNodeWithTag("tab-devices").performClick()
+        val pairedRow = hasTestTag("device-row") and hasText("paired: ", substring = true)
+        if (runCatching { rule.waitUntil(15_000) { nodes(pairedRow).isNotEmpty() } }.isSuccess) {
+            rule.onAllNodes(pairedRow).onFirst().performClick()
+            // Selecting a row opens the Noise tab. The tiers the app holds
+            // from earlier use are unpaired. The board then advertises its
+            // serial number from a new address, and the scanner lists it
+            // under the platform's id.
+            for (tier in listOf("high", "low")) {
+                if (nodes(hasTestTag("unpair-$tier")).isNotEmpty()) {
+                    waitEnabled("unpair-$tier")
+                    rule.onNodeWithTag("unpair-$tier").performClick()
+                    waitForText("status-$tier", "Not paired", 45_000)
+                }
             }
+            rule.onNodeWithTag("tab-devices").performClick()
+        }
+        val namedRow = hasTestTag("device-row") and textMatches(Regex("Verdigris [0-9]+"))
+        rule.waitUntil(60_000) { nodes(namedRow).isNotEmpty() }
+        rule.onAllNodes(namedRow).onFirst().performClick()
+
+        // Pair High, then Low; the confirm comes over USB from the watcher.
+        for (tier in listOf("high", "low")) {
             waitEnabled("pair-$tier")
             rule.onNodeWithTag("pair-$tier").performClick()
             waitForText("status-$tier", "Sessions are encrypted", 45_000)
         }
 
-        // High: serial read and write, LED read and toggle, echo.
+        // High: serial read and write, echo.
         rule.onNodeWithTag("tab-high").performClick()
         clickAndExpectToast("serial-read-high", "Advertising as")
         clickAndExpectToast("serial-write-high", "Now advertising as")
-        waitEnabled("led-high")
-        rule.onNodeWithTag("led-high").performClick()
-        waitForText("led-label-high", "Tap to switch", 45_000)
-        val before = textOf("led-label-high")
-        waitEnabled("led-high")
-        rule.onNodeWithTag("led-high").performClick()
-        rule.waitUntil(45_000) { textOf("led-label-high").let { it != before && it.contains("Tap to switch") } }
+        // The LED card is switched off in the app, so the LED read and toggle
+        // steps are switched off here.
+        // waitEnabled("led-high")
+        // rule.onNodeWithTag("led-high").performClick()
+        // waitForText("led-label-high", "Tap to switch", 45_000)
+        // val before = textOf("led-label-high")
+        // waitEnabled("led-high")
+        // rule.onNodeWithTag("led-high").performClick()
+        // rule.waitUntil(45_000) { textOf("led-label-high").let { it != before && it.contains("Tap to switch") } }
         clickAndExpectToast("echo-write-high", "Hello, Verdigris!")
 
-        // Low: reads work, echo is refused by the device.
+        // Low: echo works, and the device refuses to read the serial number.
         rule.onNodeWithTag("tab-low").performClick()
-        clickAndExpectToast("serial-read-low", "Advertising as")
-        clickAndExpectToast("echo-write-low", "STATUS_PERMISSION_DENIED")
+        clickAndExpectToast("echo-write-low", "Hello, Verdigris!")
+        clickAndExpectToast("serial-read-low", "STATUS_PERMISSION_DENIED")
 
         // Loop: three cycles with no failures.
         rule.onNodeWithTag("tab-loop").performClick()
@@ -112,6 +131,12 @@ class HardwareFlowTest {
     /** `fetchSemanticsNodes` throws while the first frame is not yet composed; before then nothing is found. */
     private fun nodes(matcher: androidx.compose.ui.test.SemanticsMatcher) =
         runCatching { rule.onAllNodes(matcher).fetchSemanticsNodes() }.getOrDefault(emptyList())
+
+    /** Matches a node with a text that contains a match of [pattern]. */
+    private fun textMatches(pattern: Regex) =
+        androidx.compose.ui.test.SemanticsMatcher("text matches $pattern") { node ->
+            node.config.getOrNull(SemanticsProperties.Text)?.any { pattern.containsMatchIn(it.text) } == true
+        }
 
     private fun waitForTag(tag: String, timeoutMillis: Long) {
         rule.waitUntil(timeoutMillis) { nodes(hasTestTag(tag)).isNotEmpty() }

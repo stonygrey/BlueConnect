@@ -8,11 +8,10 @@ using StonyGrey.BlueConnect.Secure;
 namespace StonyGrey.BlueConnect.Provision;
 
 /// <summary>
-/// The factory-station flow for the Noise firmware: generate a fresh app
-/// identity for a tier, pin its public key into the device's slot over the
-/// serial shell (which locks the slot — no ceremony may replace it), read
-/// the device's public key back, and emit the QR that carries the whole
-/// relationship. The printed label IS the credential.
+/// The provisioning flow: generate an app identity for a tier, pin its public
+/// key into the device's slot over the serial shell, which locks the slot, read
+/// the device's public key back, and print the QR. The printed label is the
+/// credential.
 /// </summary>
 internal static class NoiseProvision
 {

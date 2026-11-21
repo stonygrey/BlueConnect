@@ -30,7 +30,40 @@ void main() {
         .writeToBuffer());
     await link.receive();
     expect(device.observedPattern, 'XX');
-    expect(device.observedHandshakeLengths, [32, 97, 65]);
+    expect(device.observedHandshakeLengths, [32, 96, 64]);
+    await link.close();
+    await device.stop();
+  });
+
+  testWidgets('an endorsement is sent in XX message 3', (_) async {
+    final (app, dev) = LoopbackPipe.pair();
+    final device = await FakeDevice.create(dev);
+    device.start();
+    final identity = await LinkIdentity.generate();
+    final blob = Uint8List.fromList([ClientEndorsement.version, ...identity.publicKey, ...List.filled(ClientEndorsement.signatureLength, 0xA5)]);
+    final link = SecureLink(app, VerdigrisPeripheral.maxFrame, LinkSecurity(identity, null, blob));
+    await link.establish();
+    await link.send((Request()
+          ..id = 1
+          ..getSerialNumber = GetSerialNumberRequest())
+        .writeToBuffer());
+    await link.receive();
+    expect(device.observedMessage3Payload, blob);
+    expect(device.observedHandshakeLengths, [32, 96, SecureLink.handshakeMessage3EndorsedLength]);
+    await link.close();
+    await device.stop();
+  });
+
+  testWidgets('a pinned initiator does not send its endorsement', (_) async {
+    final (app, dev) = LoopbackPipe.pair();
+    final device = await FakeDevice.create(dev);
+    device.start();
+    final identity = await LinkIdentity.generate();
+    final blob = Uint8List.fromList([ClientEndorsement.version, ...identity.publicKey, ...List.filled(ClientEndorsement.signatureLength, 0xA5)]);
+    final link = SecureLink(app, VerdigrisPeripheral.maxFrame, LinkSecurity(identity, device.identity.publicKey, blob));
+    await link.establish();
+    expect(device.observedHandshakeLengths, [96, 48]);
+    expect(device.observedMessage3Payload, isNull);
     await link.close();
     await device.stop();
   });
@@ -43,7 +76,7 @@ void main() {
     await link.establish();
     expect(link.remoteStaticKey, device.identity.publicKey);
     expect(device.observedPattern, 'IK');
-    expect(device.observedHandshakeLengths, [97, 49]);
+    expect(device.observedHandshakeLengths, [96, 48]);
     await link.close();
     await device.stop();
   });

@@ -8,30 +8,30 @@ import { InvalidStateError, LinkSecurityError } from '../abstractions/errors';
 import { bytesEqual, isZero, utf8Encode } from '../core/bytes';
 import { IoLog } from '../core/ioLog';
 import { SegmentLink } from '../core/segmentLink';
+import { ClientEndorsement } from './clientEndorsement';
 import { FrameType } from './frameType';
 import { LinkProtocol, type LinkSecurity } from './linkProtocol';
 
 /**
- * Encrypted, mutually authenticated link over a peripheral, as initiator.
- * An initiator holding a pinned peer key opens with Noise IK; otherwise
- * Noise XX runs. After the handshake every message is AEAD-sealed as a
- * `0x02` frame. This is the initiator half only; the responder half is the
- * firmware. Torann's calls are synchronous, so only the segment I/O is
- * awaited.
+ * Encrypted, mutually authenticated link over a peripheral, as initiator. With
+ * a pinned peer key it opens with Noise IK. Otherwise Noise XX runs. After the
+ * handshake every message is sealed as a `0x02` frame. The responder is the
+ * firmware. Torann's calls are synchronous, so only the segment I/O is awaited.
  */
 export class SecureLink {
   /** Bound into the handshake transcript. Framing is below this layer. */
   static readonly prologue = utf8Encode('BlueConnectLink/1');
   /**
-   * Messages 2 and 3 carry this single ignored byte instead of an empty
-   * payload: Android's native AES-GCM rejects zero-length inputs.
+   * The handshake payload, which is empty.
    */
-  static readonly handshakePayload = Uint8Array.of(0x5a);
+  static readonly handshakePayload = new Uint8Array(0);
   static readonly handshakeMessage1Length = LinkProtocol.keyLength;
-  static readonly handshakeMessage2Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + 1 + LinkProtocol.tagLength;
-  static readonly handshakeMessage3Length = LinkProtocol.keyLength + LinkProtocol.tagLength + 1 + LinkProtocol.tagLength;
-  static readonly ikHandshakeMessage1Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + 1 + LinkProtocol.tagLength;
-  static readonly ikHandshakeMessage2Length = LinkProtocol.keyLength + 1 + LinkProtocol.tagLength;
+  static readonly handshakeMessage2Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + LinkProtocol.tagLength;
+  static readonly handshakeMessage3Length = LinkProtocol.keyLength + LinkProtocol.tagLength + LinkProtocol.tagLength;
+  /** Message 3 when its payload is an endorsement. */
+  static readonly handshakeMessage3EndorsedLength = LinkProtocol.keyLength + LinkProtocol.tagLength + ClientEndorsement.blobLength + LinkProtocol.tagLength;
+  static readonly ikHandshakeMessage1Length = LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + LinkProtocol.tagLength;
+  static readonly ikHandshakeMessage2Length = LinkProtocol.keyLength + LinkProtocol.tagLength;
 
   private readonly segments: SegmentLink;
   private transport: Transport | null = null;
@@ -86,7 +86,11 @@ export class SecureLink {
         const read2 = step(() => state.readMessage(message2));
         expectHandshakePayload(read2.payload);
         this.verifyPeer(state.remoteStaticPublicKey());
-        const message3 = step(() => state.writeMessage(SecureLink.handshakePayload));
+        // The endorsement goes in XX message 3 only. An IK handshake has
+        // no message 3 and always sends the single byte.
+        const endorsement = this.security.endorsement;
+        const payload3 = endorsement && ClientEndorsement.isBlob(endorsement) ? endorsement : SecureLink.handshakePayload;
+        const message3 = step(() => state.writeMessage(payload3));
         await this.writeTyped(FrameType.handshake, message3.message);
         split = message3.transport;
       }

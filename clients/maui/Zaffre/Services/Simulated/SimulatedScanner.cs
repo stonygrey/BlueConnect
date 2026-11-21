@@ -18,6 +18,11 @@ public sealed class SimulatedScanner : IScanner, IDisposable
 {
     private sealed record Ad(string Id, string LocalName, bool IsConnectable, bool IsSecured, Rssi Rssi, DateTimeOffset Timestamp) : IAdvertisement
     {
+        /// <summary>The simulated boards advertise no identity tokens: a device is chosen from the list.</summary>
+        public ReadOnlyMemory<byte> IdentityTokens => default;
+
+        public string PlatformId => Id;
+
         public bool Equals(IAdvertisement? other) => other is not null && Id == other.Id;
     }
 
@@ -29,6 +34,9 @@ public sealed class SimulatedScanner : IScanner, IDisposable
     private bool _disposed;
 
     public IReadOnlyList<IAdvertisement> Peripherals => _cache.Values.ToArray();
+
+    /// <summary>Kept and not used: the simulated boards advertise no identity tokens.</summary>
+    public IReadOnlyList<IdentityKey> IdentityKeys { get; set; } = [];
 
     public (int MinDbm, int MaxDbm) RssiLimits => (-127, 0);
 

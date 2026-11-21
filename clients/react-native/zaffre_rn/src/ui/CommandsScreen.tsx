@@ -9,27 +9,34 @@ import { tierInfo, type Tier } from '../data/pairingRepository';
 import { randomSerial } from '../domain/deviceActions';
 import { useApp } from '../state/container';
 import { useObservable } from '../state/observable';
+import { DeviceHeader } from './DeviceHeader';
 import { usePalette } from './theme';
 import { Button, Caption, Card, Heading, Title } from './widgets';
 
-/** The Low and High tabs: the serial number, LED 1, and Echo cards. */
+/**
+ * The Low and High tabs: the serial number and Echo cards. The device enforces
+ * the tier, so on Low the serial number commands come back `PERMISSION_DENIED`.
+ * A card's bar is blue when this tab's tier may run its commands and red when
+ * the device will refuse them.
+ */
 export function CommandsScreen({ tier }: { tier: Tier }) {
   const app = useApp();
   useObservable(app.commands);
   useObservable(app.loop);
-  useObservable(app.selection);
+  useObservable(app.selected);
   useObservable(app.pairings);
   const palette = usePalette();
   const [serial, setSerial] = useState(randomSerial);
   const [echoText, setEchoText] = useState('Hello, Verdigris!');
   const canRun = app.actions.canRun;
-  const on = app.commands.ledOn(tier);
-  const ledLabel = on === null ? 'LED 1 state not read yet. Tap to read it' : on ? 'LED 1 is on. Tap to switch it off' : 'LED 1 is off. Tap to switch it on';
+  // const on = app.commands.ledOn(tier);
+  // const ledLabel = on === null ? 'LED 1 state not read yet. Tap to read it' : on ? 'LED 1 is on. Tap to switch it off' : 'LED 1 is off. Tap to switch it on';
   const inputStyle = [styles.input, { color: palette.text, borderColor: palette.border }];
   return (
     <ScrollView style={{ backgroundColor: palette.background }} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <DeviceHeader />
       <Title>{tierInfo[tier].title}</Title>
-      <Card>
+      <Card style={tier === 'high' ? styles.permitted : styles.refused}>
         <Heading>Serial Number</Heading>
         <TextInput style={inputStyle} value={serial} onChangeText={setSerial} keyboardType="number-pad" placeholder="Serial number" placeholderTextColor={palette.muted} testID={`serial-input-${tier}`} />
         <View style={styles.row}>
@@ -44,6 +51,7 @@ export function CommandsScreen({ tier }: { tier: Tier }) {
           />
         </View>
       </Card>
+      {/* The LED card is switched off for now. The LED commands and their state in the models are kept.
       <Card>
         <Heading>LED 1</Heading>
         <View style={styles.row}>
@@ -64,7 +72,8 @@ export function CommandsScreen({ tier }: { tier: Tier }) {
           </Pressable>
         </View>
       </Card>
-      <Card>
+      */}
+      <Card style={styles.permitted}>
         <Heading>Echo</Heading>
         <TextInput style={inputStyle} value={echoText} onChangeText={setEchoText} placeholder="Payload" placeholderTextColor={palette.muted} testID={`echo-input-${tier}`} />
         <View style={styles.row}>
@@ -77,6 +86,8 @@ export function CommandsScreen({ tier }: { tier: Tier }) {
 
 const styles = StyleSheet.create({
   content: { padding: 16 },
+  permitted: { borderLeftWidth: 4, borderLeftColor: '#0014A8' },
+  refused: { borderLeftWidth: 4, borderLeftColor: '#C62828' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 },
   rowText: { flex: 1 },
   input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, marginTop: 4 },

@@ -4,10 +4,9 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * A plain object with mutable fields that tells React when they change: the
- * external-store pattern React 18 added `useSyncExternalStore` for. Each
- * `notify` bumps a version; a component that calls `useObservable` on the
- * object re-renders when the version moves and reads the fields directly.
+ * A plain object with mutable fields that tells React when they change. Each
+ * `notify` raises a version, and a component that calls `useObservable` on the
+ * object re-renders when the version changes.
  */
 export class Observable {
   private readonly listeners = new Set<() => void>();

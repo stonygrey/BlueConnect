@@ -4,8 +4,8 @@
 package com.stonygrey.blueconnect.core
 
 /**
- * One-byte GATT segment header: `seq` in bits 7–4, reserved bit 3, and
- * `ABORT` / `END` / `START` in bits 2–0. See `documents/ble-framing.md`.
+ * One-byte GATT segment header: `seq` in bits 7 to 4, reserved bit 3, and
+ * `ABORT`, `END`, `START` in bits 2 to 0. See `documents/ble-framing.md`.
  * Headers are handled as `Int` in 0..255 so that bit arithmetic needs no casts.
  */
 object SegmentHeader {

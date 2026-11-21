@@ -7,53 +7,42 @@ using System.Reactive.Linq;
 
 using ReactiveUI.Reactive;
 
-using StonyGrey.BlueConnect.Abstractions;
-
 using Zaffre.Services.Abstractions;
 
 namespace Zaffre.ViewModels;
 
 public sealed class TestViewModel : ViewModelBase
 {
-    private readonly IDiagnosticsService _diagnostics;
-    private readonly DeviceSelection _selection;
+    private readonly IDiagnosticsService _diagnosticsService;
+    private readonly SelectedDevice _selectedDevice;
+    private readonly IToasts _toasts;
     private readonly ObservableAsPropertyHelper<ConnectionTestState> _state;
     private readonly ObservableAsPropertyHelper<string> _deviceName;
     private readonly ObservableAsPropertyHelper<bool> _canStart;
     private readonly ObservableAsPropertyHelper<bool> _canStop;
 
-    public TestViewModel(IDiagnosticsService diagnostics, IScanner scanner, DeviceSelection selection)
+    public TestViewModel(IDiagnosticsService diagnosticsService, SelectedDevice selectedDevice, IToasts toasts)
     {
-        _diagnostics = diagnostics;
-        _selection = selection;
+        _diagnosticsService = diagnosticsService;
+        _selectedDevice = selectedDevice;
+        _toasts = toasts;
 
-        _state = _diagnostics
-            .ToProperty(this, x => x.State, _diagnostics.State)
+        _state = _diagnosticsService
+            .ToProperty(this, x => x.State, _diagnosticsService.State)
             .DisposeWith(Disposables);
 
-        // The selection is a snapshot from the moment the device was tapped;
-        // follow the live scan stream so a renamed device (SetSerialNumber)
-        // updates the header.
-        _deviceName = _selection
-            .WhenAnyValue(x => x.Current)
-            .Select(current => current is null
-                ? Observable.Return(string.Empty)
-                : scanner
-                    .Where(s => s.Advertisement.Id == current.Id)
-                    .Select(s => s.Advertisement.LocalName)
-                    .StartWith(current.LocalName))
-            .Switch()
-            .DistinctUntilChanged()
-            .ToProperty(this, x => x.DeviceName, _selection.Current?.LocalName ?? string.Empty)
+        var selectedState = _selectedDevice.WhenAnyValue(x => x.State);
+
+        _deviceName = selectedState
+            .Select(s => s.Name ?? string.Empty)
+            .ToProperty(this, x => x.DeviceName, _selectedDevice.State.Name ?? string.Empty)
             .DisposeWith(Disposables);
 
-        var isRunning = _diagnostics
+        var isRunning = _diagnosticsService
             .Select(s => s.IsRunning)
             .DistinctUntilChanged();
 
-        var hasDevice = _selection
-            .WhenAnyValue(x => x.Current)
-            .Select(d => d is not null);
+        var hasDevice = selectedState.Select(s => s.Id is not null);
 
         _canStart = isRunning
             .CombineLatest(hasDevice, (running, has) => !running && has)
@@ -65,10 +54,10 @@ public sealed class TestViewModel : ViewModelBase
             .DisposeWith(Disposables);
 
         Start = ReactiveCommand
-            .CreateFromTask(ct => _diagnostics.StartConnectTest(_selection.Current!, ct))
+            .CreateFromTask(StartTest)
             .DisposeWith(Disposables);
         Stop = ReactiveCommand
-            .CreateFromTask(ct => _diagnostics.StopConnectTest(ct))
+            .CreateFromTask(ct => _diagnosticsService.StopConnectTest(ct))
             .DisposeWith(Disposables);
     }
 
@@ -83,4 +72,17 @@ public sealed class TestViewModel : ViewModelBase
     public ReactiveCommand<Unit, Unit> Start { get; }
 
     public ReactiveCommand<Unit, Unit> Stop { get; }
+
+    private async Task StartTest(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var device = await _selectedDevice.Find(cancellationToken);
+            await _diagnosticsService.StartConnectTest(device, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _toasts.Error(ex.Message);
+        }
+    }
 }

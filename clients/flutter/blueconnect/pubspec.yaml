@@ -16,6 +16,9 @@ dependencies:
   universal_ble: 2.3.0
   protobuf: 6.1.0
   fixnum: 1.1.1
+  # X25519 for the identity token key, and SHA-256 and HMAC for the tokens.
+  cryptography: 2.9.0
+  crypto: 3.0.7
 
 dev_dependencies:
   flutter_test:

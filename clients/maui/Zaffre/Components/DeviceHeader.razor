@@ -1,0 +1,21 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<SelectedDevice>
+
+@* The device selected on the Devices tab, which this tab's commands go to.
+   The line is empty when no device is selected, and keeps its height so
+   that the tabs below do not move. *@
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-2">
+    @if (ViewModel!.State.Name is { } name)
+    {
+        <MudText Typo="Typo.h5">@name</MudText>
+        <MudChip T="string" Size="Size.Small" Color="@(ViewModel!.State.IsPaired ? Color.Success : Color.Info)">
+            @(ViewModel!.State.IsPaired ? "paired" : "selected")
+        </MudChip>
+    }
+    else
+    {
+        <MudText Typo="Typo.h5">&nbsp;</MudText>
+    }
+</MudStack>

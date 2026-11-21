@@ -5,12 +5,10 @@ import BlueConnect
 import Foundation
 import Torann
 
-/// An in-process Verdigris responder on the far end of a `LoopbackPipe`: it
-/// runs Torann's responder side of the handshake (XX or IK, selected by the
-/// length of message 1 as the firmware does), then answers each sealed
-/// request through `handler`. It checks the lengths and the 0x5A payload the
-/// firmware checks, so the initiator is tested against the wire rules before
-/// it meets the board.
+/// A Verdigris responder on the far end of a `LoopbackPipe`. It runs Torann's
+/// responder side of the handshake, XX or IK by the length of message 1, and
+/// answers each sealed request through `handler`. It checks the lengths and the
+/// empty payload as the firmware does.
 final class FakeDevice: @unchecked Sendable {
     typealias Handler = @Sendable (Verdigris_Request) -> [Verdigris_Response]
 
@@ -20,6 +18,7 @@ final class FakeDevice: @unchecked Sendable {
     private let lock = NSLock()
     private var handshakeLengths: [Int] = []
     private var pattern = ""
+    private var message3Payload: Data?
     private var task: Task<Void, any Error>?
 
     init(pipe: LoopbackPipe, identity: LinkIdentity? = nil, handler: @escaping Handler = FakeDevice.echoHandler) throws {
@@ -33,6 +32,13 @@ final class FakeDevice: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return handshakeLengths
+    }
+
+    /// The payload of XX message 3, which is the single byte or an endorsement.
+    var observedMessage3Payload: Data? {
+        lock.lock()
+        defer { lock.unlock() }
+        return message3Payload
     }
 
     var observedPattern: String {
@@ -106,7 +112,12 @@ final class FakeDevice: @unchecked Sendable {
                 precondition(type3 == FrameType.handshake, "XX message 3 type")
                 record(message3.count)
                 let read3 = try handshake.readMessage(message3)
-                precondition(read3.payload == SecureLink.handshakePayload, "XX message 3 payload")
+                // A device without a CA root accepts a well-formed
+                // endorsement and ignores it.
+                precondition(
+                    read3.payload == SecureLink.handshakePayload || ClientEndorsement.isBlob(read3.payload),
+                    "XX message 3 payload")
+                recordMessage3(read3.payload)
                 transport = read3.transport!
             }
             defer { transport.close() }
@@ -127,6 +138,12 @@ final class FakeDevice: @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private func recordMessage3(_ payload: Data) {
+        lock.lock()
+        defer { lock.unlock() }
+        message3Payload = payload
     }
 
     private func record(_ length: Int) {

@@ -2,10 +2,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* Verdigris app API: GATT service + nanopb commands (echo, time, serial,
- * LED, sqrt, fib). Pair/Unpair are single calls into the link. Segmentation is
- * in segment.c; the Noise link implementation is firmware/noise/src/link.c
- * behind link_iface.h.
+/* The Verdigris GATT service and its nanopb commands. Segmentation is in
+ * segment.c, and the Noise link is firmware/noise/src/link.c behind
+ * link_iface.h.
  */
 #include "verdigris.h"
 #include "segment.h"
@@ -162,8 +161,8 @@ static void handle_request(struct bt_conn *conn, const uint8_t *frame, size_t le
 	enum link_privilege privilege = link_privilege();
 	enum link_privilege required;
 
-	/* Enrollment sessions are outside the tier ladder: exactly one command
-	 * is served to them, and that command is served to nobody else.
+	/* An enrollment session is served Enroll and nothing else, and no other
+	 * session is served Enroll.
 	 */
 	if (privilege == LINK_PRIV_ENROLL && req.which_op != verdigris_Request_enroll_tag) {
 		rsp.status = verdigris_Status_STATUS_PERMISSION_DENIED;
@@ -189,7 +188,7 @@ static void handle_request(struct bt_conn *conn, const uint8_t *frame, size_t le
 		break;
 	case verdigris_Request_get_time_tag:
 	case verdigris_Request_get_led_tag:
-	case verdigris_Request_get_serial_number_tag:
+	case verdigris_Request_echo_tag:
 	case verdigris_Request_sqrt_tag:
 	case verdigris_Request_fib_tag:
 	case verdigris_Request_unpair_tag:
@@ -264,14 +263,11 @@ static void handle_request(struct bt_conn *conn, const uint8_t *frame, size_t le
 			strncpy(rsp.detail, "serial number must fit in 16 bits",
 				sizeof(rsp.detail) - 1);
 		} else {
-			char name[20];
-
-			snprintf(name, sizeof(name), "Verdigris %u",
-				 req.op.set_serial_number.serial_number);
-			verdigris_apply_name(name);
+			verdigris_serial_number_set(
+				(uint16_t)req.op.set_serial_number.serial_number);
 			rsp.which_result = verdigris_Response_name_tag;
-			strncpy(rsp.result.name.name, name,
-				sizeof(rsp.result.name.name) - 1);
+			snprintf(rsp.result.name.name, sizeof(rsp.result.name.name), "%04u",
+				 verdigris_serial_number_get());
 		}
 		break;
 
@@ -334,8 +330,8 @@ static void handle_request(struct bt_conn *conn, const uint8_t *frame, size_t le
 
 	case verdigris_Request_get_serial_number_tag:
 		rsp.which_result = verdigris_Response_name_tag;
-		strncpy(rsp.result.name.name, bt_get_name(),
-			sizeof(rsp.result.name.name) - 1);
+		snprintf(rsp.result.name.name, sizeof(rsp.result.name.name), "%04u",
+			 verdigris_serial_number_get());
 		break;
 
 	case verdigris_Request_get_led_tag:

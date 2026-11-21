@@ -6,14 +6,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../data/device_selection.dart';
 import '../data/pairing_repository.dart';
 import '../domain/toasts.dart';
 import 'screens.dart';
+import 'view_models.dart';
 
-/// Navigation: the scan list is the home page, and a device's
-/// pages are pushed on top once a device is selected, with the app bar's
-/// back arrow returning to the list. Toasts are snackbars.
+/// The five tabs: Devices, Noise, High, Low, and Loop. Every tab opens with no
+/// device selected, and its buttons are disabled until one is. Toasts are
+/// snackbars.
 class ZaffreApp extends StatelessWidget {
   const ZaffreApp({super.key});
 
@@ -63,45 +63,26 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: ScanScreen(onSelect: (device) {
-            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DevicePage()));
-          }),
-        ),
-      );
-}
-
-/// The selected device's pages: the Noise trust tab, the Low and High
-/// command tabs, and the Loop tab, under the device's name.
-class DevicePage extends StatefulWidget {
-  const DevicePage({super.key});
-
-  @override
-  State<DevicePage> createState() => _DevicePageState();
-}
-
-class _DevicePageState extends State<DevicePage> {
-  int _tab = 0;
-
-  @override
   Widget build(BuildContext context) {
-    final selected = context.watch<DeviceSelection>().value;
+    final scan = context.watch<ScanViewModel>();
     return Scaffold(
-      appBar: AppBar(title: Text(selected?.localName ?? '', key: const ValueKey('device-heading'))),
-      body: switch (_tab) {
-        0 => const NoiseScreen(),
-        1 => const CommandsScreen(Tier.low),
-        2 => const CommandsScreen(Tier.high),
-        _ => const LoopScreen(),
-      },
+      body: SafeArea(
+        child: switch (scan.tab) {
+          AppTab.devices => const ScanScreen(),
+          AppTab.noise => const NoiseScreen(),
+          AppTab.high => const CommandsScreen(Tier.high, key: ValueKey('commands-high')),
+          AppTab.low => const CommandsScreen(Tier.low, key: ValueKey('commands-low')),
+          AppTab.loop => const LoopScreen(),
+        },
+      ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (index) => setState(() => _tab = index),
+        selectedIndex: scan.tab.index,
+        onDestinationSelected: (index) => scan.open(AppTab.values[index]),
         destinations: const [
+          NavigationDestination(key: ValueKey('tab-devices'), icon: Icon(Icons.bluetooth_searching), label: 'Devices'),
           NavigationDestination(key: ValueKey('tab-noise'), icon: Icon(Icons.lock), label: 'Noise'),
-          NavigationDestination(key: ValueKey('tab-low'), icon: Icon(Icons.arrow_downward), label: 'Low'),
           NavigationDestination(key: ValueKey('tab-high'), icon: Icon(Icons.arrow_upward), label: 'High'),
+          NavigationDestination(key: ValueKey('tab-low'), icon: Icon(Icons.arrow_downward), label: 'Low'),
           NavigationDestination(key: ValueKey('tab-loop'), icon: Icon(Icons.repeat), label: 'Loop'),
         ],
       ),

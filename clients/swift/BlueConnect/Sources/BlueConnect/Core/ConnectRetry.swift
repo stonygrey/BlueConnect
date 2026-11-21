@@ -4,11 +4,9 @@
 import Foundation
 import os
 
-/// The connect policy: attempts bounded by `connectTimeout`, repeated after
-/// a 1 s delay until `connectRetryTimeout` runs out, and abandoned early when
-/// the device has stopped advertising and `retryOnlyWhileAdvertising` is set.
-/// Backends call it from `connect()` with their single-attempt connect as
-/// `attempt`.
+/// The connect policy. Each attempt is bounded by `connectTimeout`. Attempts
+/// repeat after 1 s until `connectRetryTimeout` runs out, and stop early when
+/// `retryOnlyWhileAdvertising` is set and the device has stopped advertising.
 public enum ConnectRetry {
     public static let retryDelay: Duration = .seconds(1)
     static let logger = Logger(subsystem: "com.stonygrey.blueconnect", category: "connect")

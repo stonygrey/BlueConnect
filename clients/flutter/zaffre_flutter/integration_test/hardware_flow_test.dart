@@ -6,62 +6,84 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:zaffre_flutter/main.dart' as app;
 
-/// Drives the app against the Verdigris DK over the real radio: pair both
-/// tiers, run the High and Low commands, soak three loop cycles, and unpair.
-/// It needs the board advertising, the Bluetooth permissions granted to the
-/// app, and a watcher on the device log that runs `lib/device confirm` over
-/// the board's USB shell when the app prints `ZAFFRE-PAIR: armed <tier>`
-/// (see `documents/clients.md`). The spinner on the scan page never
-/// settles, so the helpers pump on a fixed cadence instead of `pumpAndSettle`.
+/// Drives the app against a Verdigris board over the radio: select the board,
+/// pair both tiers, run the High and Low commands, run three loop cycles, and
+/// unpair. The serial number write changes the board's address, so the later
+/// steps pass only if the scanner kept the board under one id.
+///
+/// It needs the board advertising, the Bluetooth permissions granted, and
+/// `lib/device confirm` running in a loop to stand in for the button (see
+/// `documents/clients.md`).
+///
+/// The spinner on the scan page never settles, so the helpers pump at a fixed
+/// rate and do not use `pumpAndSettle`.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('pair, commands, loop, and unpair', (tester) async {
     await tester.pumpWidget(app.buildApp());
 
-    // Scan: the board is the only Verdigris device in range.
-    await waitFor(tester, find.byKey(const ValueKey('device-row')), const Duration(seconds: 60));
-    await tester.tap(find.byKey(const ValueKey('device-row')).first);
-    // The device's pages are pushed on top of the list; let the route settle.
-    await waitFor(tester, find.byKey(const ValueKey('tab-noise')), const Duration(seconds: 10));
-    for (var i = 0; i < 4; i++) {
+    // Other boards may be in range, so the board under test is the row marked
+    // as paired with this app, or else the row that advertises a serial number.
+    // The pairings load after the first frame, so the paired mark is given a
+    // few seconds to appear.
+    await waitFor(tester, find.byKey(const ValueKey('tab-devices')), const Duration(seconds: 60));
+    await tester.tap(find.byKey(const ValueKey('tab-devices')));
+    await pump(tester);
+    final pairedRow = find.textContaining('paired: ');
+    for (var i = 0; i < 40 && pairedRow.evaluate().isEmpty; i++) {
       await pump(tester);
     }
-
-    // Pair High, then Low; the confirm comes over USB from the watcher. A
-    // tier the app still holds from earlier use is unpaired first.
-    await tester.tap(find.byKey(const ValueKey('tab-noise')));
-    await pump(tester);
-    for (final tier in ['high', 'low']) {
-      if (find.byKey(ValueKey('unpair-$tier')).evaluate().isNotEmpty) {
-        await waitEnabled(tester, 'unpair-$tier');
-        await tapKey(tester, 'unpair-$tier');
-        await waitForText(tester, 'status-$tier', 'Not paired', const Duration(seconds: 45));
+    if (pairedRow.evaluate().isNotEmpty) {
+      await tester.tap(pairedRow.first);
+      await pump(tester);
+      // Selecting a row opens the Noise tab. The tiers the app holds from
+      // earlier use are unpaired. The board then advertises its serial
+      // number from a new address, and the scanner lists it under the
+      // platform's id.
+      for (final tier in ['high', 'low']) {
+        if (find.byKey(ValueKey('unpair-$tier')).evaluate().isNotEmpty) {
+          await waitEnabled(tester, 'unpair-$tier');
+          await tapKey(tester, 'unpair-$tier');
+          await waitForText(tester, 'status-$tier', 'Not paired', const Duration(seconds: 45));
+        }
       }
+      await tester.tap(find.byKey(const ValueKey('tab-devices')));
+      await pump(tester);
+    }
+    final namedRow = find.textContaining(RegExp(r'^Verdigris [0-9]+$'));
+    await waitFor(tester, namedRow, const Duration(seconds: 60));
+    await tester.tap(namedRow.first);
+    await pump(tester);
+
+    // Pair High, then Low; the confirm comes over USB from the watcher.
+    for (final tier in ['high', 'low']) {
       await waitEnabled(tester, 'pair-$tier');
       await tapKey(tester, 'pair-$tier');
       await waitForText(tester, 'status-$tier', 'Sessions are encrypted', const Duration(seconds: 45));
     }
 
-    // High: serial read and write, LED read and toggle, echo.
+    // High: serial read and write, echo.
     await tester.tap(find.byKey(const ValueKey('tab-high')));
     await pump(tester);
     await tapAndExpectToast(tester, 'serial-read-high', 'Advertising as');
     await tapAndExpectToast(tester, 'serial-write-high', 'Now advertising as');
-    await waitEnabled(tester, 'led-high');
-    await tapKey(tester, 'led-high');
-    await waitForText(tester, 'led-label-high', 'Tap to switch', const Duration(seconds: 45));
-    final before = textOf(tester, 'led-label-high');
-    await waitEnabled(tester, 'led-high');
-    await tapKey(tester, 'led-high');
-    await waitUntil(tester, () => textOf(tester, 'led-label-high') != before && textOf(tester, 'led-label-high').contains('Tap to switch'), const Duration(seconds: 45));
+    // The LED card is switched off in the app, so the LED read and toggle
+    // steps are switched off here.
+    // await waitEnabled(tester, 'led-high');
+    // await tapKey(tester, 'led-high');
+    // await waitForText(tester, 'led-label-high', 'Tap to switch', const Duration(seconds: 45));
+    // final before = textOf(tester, 'led-label-high');
+    // await waitEnabled(tester, 'led-high');
+    // await tapKey(tester, 'led-high');
+    // await waitUntil(tester, () => textOf(tester, 'led-label-high') != before && textOf(tester, 'led-label-high').contains('Tap to switch'), const Duration(seconds: 45));
     await tapAndExpectToast(tester, 'echo-write-high', 'Hello, Verdigris!');
 
-    // Low: reads work, echo is refused by the device.
+    // Low: echo works, and the device refuses to read the serial number.
     await tester.tap(find.byKey(const ValueKey('tab-low')));
     await pump(tester);
-    await tapAndExpectToast(tester, 'serial-read-low', 'Advertising as');
-    await tapAndExpectToast(tester, 'echo-write-low', 'STATUS_PERMISSION_DENIED');
+    await tapAndExpectToast(tester, 'echo-write-low', 'Hello, Verdigris!');
+    await tapAndExpectToast(tester, 'serial-read-low', 'STATUS_PERMISSION_DENIED');
 
     // Loop: three cycles with no failures.
     await tester.tap(find.byKey(const ValueKey('tab-loop')));

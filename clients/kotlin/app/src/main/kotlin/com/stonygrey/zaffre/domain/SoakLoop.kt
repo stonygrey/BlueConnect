@@ -3,6 +3,7 @@
 
 package com.stonygrey.zaffre.domain
 
+import com.stonygrey.zaffre.data.SelectedDevice
 import com.stonygrey.blueconnect.abstractions.Advertisement
 import com.stonygrey.blueconnect.abstractions.BleScanner
 import com.stonygrey.blueconnect.abstractions.BleTransportException
@@ -37,11 +38,17 @@ data class LoopState(
     val elapsedSeconds: Long = 0,
 )
 
-/** The Loop tab: connect, echo, disconnect, over and over, with the high-tier pairing. */
+/**
+ * The Loop tab: connect, echo, and disconnect, repeatedly, against the selected
+ * device. It uses the high-tier pairing, or the low-tier one when there is no
+ * high. Each cycle looks the device up again, so the loop continues across
+ * address changes.
+ */
 class SoakLoop(
     private val scanner: BleScanner,
     private val options: BlueConnectOptions,
     private val pairings: PairingRepository,
+    private val selection: SelectedDevice,
     private val scope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow(LoopState())
@@ -49,16 +56,16 @@ class SoakLoop(
     private var job: Job? = null
     private var ticker: Job? = null
 
-    suspend fun start(device: Advertisement) {
+    suspend fun start() {
         stop()
-        _state.value = LoopState(isRunning = true, deviceName = device.localName, startedMillis = System.currentTimeMillis())
+        _state.value = LoopState(isRunning = true, deviceName = selection.state.value?.name ?: "", startedMillis = System.currentTimeMillis())
         ticker = scope.launch {
             while (isActive) {
                 delay(1.seconds)
                 tick()
             }
         }
-        job = scope.launch { loop(device) }
+        job = scope.launch { loop() }
     }
 
     suspend fun stop() {
@@ -74,11 +81,13 @@ class SoakLoop(
         _state.update { s -> s.startedMillis?.let { s.copy(elapsedSeconds = (System.currentTimeMillis() - it) / 1000) } ?: s }
     }
 
-    private suspend fun loop(device: Advertisement) {
+    private suspend fun loop() {
         while (scope.isActive && job?.isActive == true) {
-            val security = pairings.security(Tier.HIGH)
+            val paired = pairings.device(selection.id)
+            val tier = if (paired?.high == null && paired?.low != null) Tier.LOW else Tier.HIGH
+            val security = pairings.security(selection.id, tier)
             try {
-                val peripheral = scanner.createPeripheral(device)
+                val peripheral = scanner.createPeripheral(selection.find())
                 val verdigris = VerdigrisPeripheral(peripheral, options, security)
                 try {
                     val before = TimeSource.Monotonic.markNow()

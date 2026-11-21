@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { BlePlxScanner, defaultOptions } from '@stonygrey/blueconnect';
+import { File, Paths } from 'expo-file-system';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { SecureCredentialStore } from '../data/credentialStore';
-import { DeviceSelection } from '../data/deviceSelection';
-import { PairingRepository } from '../data/pairingRepository';
+import { PairingRepository, type PairedDevice } from '../data/pairingRepository';
+import { SelectedDevice } from '../data/selectedDevice';
 import { CommandRunner } from '../domain/commandRunner';
 import { DeviceActions } from '../domain/deviceActions';
 import { SoakLoop } from '../domain/soakLoop';
@@ -16,7 +17,7 @@ import { ScanModel } from '../ui/scanModel';
 /** The object graph of the app, built once and handed to the screens through React context. */
 export interface AppContainer {
   readonly scanner: BlePlxScanner;
-  readonly selection: DeviceSelection;
+  readonly selected: SelectedDevice;
   readonly pairings: PairingRepository;
   readonly toasts: Toasts;
   readonly commands: CommandRunner;
@@ -25,27 +26,43 @@ export interface AppContainer {
   readonly scan: ScanModel;
 }
 
+/** Reads a file from the app's documents directory, or returns null when there is none. */
+async function readDocument(name: string): Promise<Uint8Array | null> {
+  const file = new File(Paths.document, name);
+  return file.exists ? file.bytes() : null;
+}
+
 export function createContainer(): AppContainer {
   const scanner = new BlePlxScanner(defaultOptions);
-  const selection = new DeviceSelection();
-  const pairings = new PairingRepository(new SecureCredentialStore());
+  const pairings = new PairingRepository(new SecureCredentialStore(), scanner, readDocument);
+  const selected = new SelectedDevice(scanner, pairings);
   const toasts = new Toasts();
-  const commands = new CommandRunner(scanner, defaultOptions, pairings, toasts);
-  const loop = new SoakLoop(scanner, defaultOptions, pairings);
-  const actions = new DeviceActions(selection, pairings, commands, loop, toasts);
-  const scan = new ScanModel(scanner, selection);
-  return { scanner, selection, pairings, toasts, commands, loop, actions, scan };
+  const commands = new CommandRunner(scanner, defaultOptions, pairings, selected, toasts);
+  const loop = new SoakLoop(scanner, defaultOptions, pairings, selected);
+  const actions = new DeviceActions(selected, pairings, commands, loop, toasts);
+  const scan = new ScanModel(scanner, selected);
+  return { scanner, selected, pairings, toasts, commands, loop, actions, scan };
 }
 
 const AppContext = createContext<AppContainer | null>(null);
 
-/** Builds the container on first render, loads the credentials, and starts the scan. */
-export function AppProvider({ children }: { children: ReactNode }) {
+/**
+ * Builds the container on first render, loads the pairings, and starts the
+ * scan. Once the pairings are loaded, the last selected paired device is
+ * selected again and handed to `onRestored`, which opens its command tab.
+ */
+export function AppProvider({ children, onRestored }: { children: ReactNode; onRestored?: (device: PairedDevice | null) => void }) {
   const [container] = useState(createContainer);
   useEffect(() => {
-    container.pairings.load().catch((e: unknown) => container.toasts.error(`Credentials failed to load: ${String(e)}`));
+    container.pairings
+      .load()
+      .then(() => container.selected.restore())
+      .then((device) => onRestored?.(device))
+      .catch((e: unknown) => container.toasts.error(`Credentials failed to load: ${String(e)}`));
     container.scan.start();
     return () => container.scan.stop();
+    // The effect runs once for the container; `onRestored` is called once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [container]);
   return <AppContext.Provider value={container}>{children}</AppContext.Provider>;
 }

@@ -1,30 +1,64 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import 'package:blueconnect/blueconnect.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data/build_info.dart';
-import '../data/device_selection.dart';
+import '../data/selected_device.dart';
 import '../data/pairing_repository.dart';
 import '../domain/command_runner.dart';
 import '../domain/soak_loop.dart';
 import 'qr_scan_page.dart';
 import 'view_models.dart';
 
-/// The scan list: name, identifier, padlock, and RSSI,
-/// strongest first. Tapping a row selects it and hands it to [onSelect],
-/// which opens the device's pages.
-class ScanScreen extends StatelessWidget {
-  const ScanScreen({required this.onSelect, super.key});
+/// The device selected on the Devices tab, which this tab's commands go to.
+/// The line is empty when no device is selected, and keeps its height so
+/// that the content below it does not move.
+class DeviceHeader extends StatelessWidget {
+  const DeviceHeader({super.key});
 
-  final void Function(Advertisement device) onSelect;
+  @override
+  Widget build(BuildContext context) {
+    final selected = context.watch<SelectedDevice>();
+    final paired = selected.paired != null;
+    return Row(children: [
+      Text(selected.name ?? ' ', key: const ValueKey('selected-name'), style: Theme.of(context).textTheme.headlineSmall),
+      if (selected.id != null) ...[
+        const SizedBox(width: 8),
+        _Chip(paired ? 'paired' : 'selected', paired ? Colors.green : Colors.blue, const ValueKey('selected-state')),
+      ],
+    ]);
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip(this.text, this.color, this.textKey);
+
+  final String text;
+  final Color color;
+  final Key? textKey;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(12)),
+        child: Text(text, key: textKey, style: const TextStyle(fontSize: 12)),
+      );
+}
+
+/// The Devices tab: the devices that are advertising, each with its name, id,
+/// the tiers the app is paired in, a padlock for an advertised pairing, and
+/// RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
+/// Tapping a row selects the device and opens the Noise tab.
+class ScanScreen extends StatelessWidget {
+  const ScanScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final scan = context.watch<ScanViewModel>();
-    final selected = context.watch<DeviceSelection>().value;
+    final selected = context.watch<SelectedDevice>();
+    final pairings = context.watch<PairingRepository>();
     final theme = Theme.of(context);
     return Stack(children: [
       Column(
@@ -42,23 +76,23 @@ class ScanScreen extends StatelessWidget {
                   children: [
                     for (final device in scan.devices)
                       Card(
-                        key: const ValueKey('device-row'),
+                        // Sibling keys must differ, so the key carries the id.
+                        key: ValueKey('device-row-${device.id}'),
                         child: ListTile(
                           title: Text(device.localName),
                           subtitle: Text(device.id),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              if (pairings.device(device.id) case final paired?)
+                                Padding(padding: const EdgeInsets.only(right: 8), child: _Chip(paired.pairedAs, Colors.green, null)),
                               Icon(device.isSecured ? Icons.lock : Icons.lock_open, color: device.isSecured ? Colors.green : null),
                               if (!device.isConnectable) const Text('not connectable', style: TextStyle(color: Colors.orange)),
                               Padding(padding: const EdgeInsets.only(left: 8), child: Text('${device.rssi.valueDbm} dBm')),
-                              if (device.id == selected?.id) const Icon(Icons.check),
+                              if (device.id == selected.id) const Icon(Icons.check),
                             ],
                           ),
-                          onTap: () {
-                            scan.select(device);
-                            onSelect(device);
-                          },
+                          onTap: () => scan.select(device),
                         ),
                       ),
                   ],
@@ -84,7 +118,8 @@ class ScanScreen extends StatelessWidget {
   }
 }
 
-/// The trust tab: one pairing card per tier, High first.
+/// The Noise tab: the app's pairings with the selected device, one card per
+/// tier, High first.
 class NoiseScreen extends StatelessWidget {
   const NoiseScreen({super.key});
 
@@ -92,6 +127,7 @@ class NoiseScreen extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
         padding: const EdgeInsets.all(16),
         children: const [
+          DeviceHeader(),
           SizedBox(height: 8),
           Text('Noise XX link security; each tier is enabled independently.'),
           Text("Pair: Mutual key pinning, confirmed with the board's button.", style: TextStyle(fontSize: 12)),
@@ -113,13 +149,14 @@ class PairingCard extends StatelessWidget {
     final pairings = context.watch<PairingRepository>();
     final commands = context.watch<CommandRunner>();
     context.watch<SoakLoop>();
-    final selected = context.watch<DeviceSelection>().value;
-    final credential = pairings.credential(tier);
-    if (credential == null) {
+    final selected = context.watch<SelectedDevice>();
+    final advertising = context.watch<ScanViewModel>().isAdvertising(selected.id);
+    if (!pairings.isLoaded) {
       return const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('Loading credentials…')));
     }
+    final pairing = pairings.pairing(selected.id, tier);
     final canRun = noise.canRun;
-    final state = credential.isPaired ? (credential.origin ?? CredentialOrigin.paired).label : 'Unsecured';
+    final state = pairing?.origin.label ?? 'Unsecured';
     final result = commands.pairResult(tier);
     return Card(
       child: Padding(
@@ -128,9 +165,9 @@ class PairingCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('${tier.title}: $state', key: ValueKey('title-${tier.key}'), style: Theme.of(context).textTheme.titleMedium),
-            Text(_status(credential, selected), key: ValueKey('status-${tier.key}'), style: const TextStyle(fontSize: 12)),
+            Text(_status(pairing, advertising), key: ValueKey('status-${tier.key}'), style: const TextStyle(fontSize: 12)),
             const SizedBox(height: 8),
-            if (credential.isPaired)
+            if (pairing != null)
               OutlinedButton(key: ValueKey('unpair-${tier.key}'), onPressed: canRun ? () => noise.unpair(tier) : null, child: const Text('Unpair'))
             else
               Row(children: [
@@ -138,11 +175,12 @@ class PairingCard extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text('Confirm with ${tier.button}', style: const TextStyle(fontSize: 12)),
               ]),
+            if (pairing == null) ...[
               const Divider(),
               Row(children: [
                 OutlinedButton.icon(
                   key: ValueKey('scan-${tier.key}'),
-                  onPressed: canRun
+                  onPressed: noise.canScan
                       ? () async {
                           final text = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (_) => const QrScanPage()));
                           if (text != null) await noise.provision(tier, text);
@@ -154,6 +192,7 @@ class PairingCard extends StatelessWidget {
                 const SizedBox(width: 12),
                 const Expanded(child: Text('Provision from the QR created over USB, or an enrollment card.', style: TextStyle(fontSize: 12))),
               ]),
+            ],
             if (result.isNotEmpty) Text(result, key: ValueKey('result-${tier.key}'), style: const TextStyle(fontSize: 12)),
           ],
         ),
@@ -161,15 +200,20 @@ class PairingCard extends StatelessWidget {
     );
   }
 
-  String _status(TierCredential credential, Advertisement? selected) {
-    if (!credential.isPaired) return "Not paired (${tier.key}). Pair to run this page's commands";
-    if (selected?.isSecured == true) return 'Sessions are encrypted.';
-    final with_ = credential.deviceName != null ? " with '${credential.deviceName}'" : '';
-    return 'Paired (${tier.key})$with_, but the device reports no pairings. It may have been reset; unpair to start over.';
+  /// The scanner lists a device under its device id only when its tokens match
+  /// one of the app's pairings. A paired device in the scan list is therefore
+  /// one the app can open a session with.
+  String _status(TierPairing? pairing, bool advertising) {
+    if (pairing == null) return "Not paired (${tier.key}). Pair to run this page's commands";
+    if (advertising) return 'Sessions are encrypted.';
+    return 'Paired (${tier.key}), but the device is not advertising to this app. It may be out of range, or it may have been reset. Unpair to start over.';
   }
 }
 
-/// The Low and High tabs: the serial number, LED 1, and Echo cards.
+/// The Low and High tabs: the serial number and Echo cards. The device enforces
+/// the tier, so on Low the serial number commands come back
+/// `PERMISSION_DENIED`. A card's bar is blue when this tab's tier may run its
+/// commands and red when the device will refuse them.
 class CommandsScreen extends StatefulWidget {
   const CommandsScreen(this.tier, {super.key});
 
@@ -202,25 +246,27 @@ class _CommandsScreenState extends State<CommandsScreen> {
   Widget build(BuildContext context) {
     final tier = widget.tier;
     final noise = context.watch<NoiseViewModel>();
-    final commands = context.watch<CommandRunner>();
+    context.watch<CommandRunner>();
     context.watch<SoakLoop>();
-    context.watch<DeviceSelection>();
+    context.watch<SelectedDevice>();
     context.watch<PairingRepository>();
     final canRun = noise.canRun;
     if (_serial.text != noise.serialInput[tier] && !_serialFocused) {
       _serial.text = noise.serialInput[tier]!;
     }
-    final on = commands.ledOn(tier);
-    final ledLabel = switch (on) {
-      true => 'LED 1 is on. Tap to switch it off',
-      false => 'LED 1 is off. Tap to switch it on',
-      null => 'LED 1 state not read yet. Tap to read it',
-    };
+    // final on = commands.ledOn(tier);
+    // final ledLabel = switch (on) {
+    //   true => 'LED 1 is on. Tap to switch it off',
+    //   false => 'LED 1 is off. Tap to switch it on',
+    //   null => 'LED 1 state not read yet. Tap to read it',
+    // };
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const DeviceHeader(),
         Text(tier.title, style: Theme.of(context).textTheme.titleLarge),
-        Card(
+        _CommandCard(
+          permitted: tier == Tier.high,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -241,38 +287,41 @@ class _CommandsScreenState extends State<CommandsScreen> {
             ]),
           ),
         ),
-        Card(
+        // The LED card is switched off for now. The LED commands and their
+        // state in the models are kept.
+        // Card(
+        //   child: Padding(
+        //     padding: const EdgeInsets.all(16),
+        //     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        //       Text('LED 1', style: Theme.of(context).textTheme.titleMedium),
+        //       Row(children: [
+        //         InkWell(
+        //           key: ValueKey('led-${tier.key}'),
+        //           onTap: canRun ? () => noise.tapLed(tier) : null,
+        //           customBorder: const CircleBorder(),
+        //           child: Container(
+        //             width: 44,
+        //             height: 44,
+        //             decoration: BoxDecoration(
+        //               shape: BoxShape.circle,
+        //               color: switch (on) { true => Colors.amber, false => Colors.grey, null => Theme.of(context).colorScheme.outline },
+        //             ),
+        //             child: on == null ? const Icon(Icons.refresh, color: Colors.white) : null,
+        //           ),
+        //         ),
+        //         const SizedBox(width: 12),
+        //         Expanded(child: Text(ledLabel, key: ValueKey('led-label-${tier.key}'), style: const TextStyle(fontSize: 12))),
+        //         IconButton(key: ValueKey('led-read-${tier.key}'), onPressed: canRun ? () => noise.readLed(tier) : null, icon: const Icon(Icons.refresh), tooltip: 'Read LED state'),
+        //       ]),
+        //     ]),
+        //   ),
+        // ),
+        _CommandCard(
+          permitted: true,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('LED 1', style: Theme.of(context).textTheme.titleMedium),
-              Row(children: [
-                InkWell(
-                  key: ValueKey('led-${tier.key}'),
-                  onTap: canRun ? () => noise.tapLed(tier) : null,
-                  customBorder: const CircleBorder(),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: switch (on) { true => Colors.amber, false => Colors.grey, null => Theme.of(context).colorScheme.outline },
-                    ),
-                    child: on == null ? const Icon(Icons.refresh, color: Colors.white) : null,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Text(ledLabel, key: ValueKey('led-label-${tier.key}'), style: const TextStyle(fontSize: 12))),
-                IconButton(key: ValueKey('led-read-${tier.key}'), onPressed: canRun ? () => noise.readLed(tier) : null, icon: const Icon(Icons.refresh), tooltip: 'Read LED state'),
-              ]),
-            ]),
-          ),
-        ),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Echo', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: tier == Tier.low ? const Color(0xFFC62828) : null)),
+              Text('Echo', style: Theme.of(context).textTheme.titleMedium),
               TextField(
                 key: ValueKey('echo-input-${tier.key}'),
                 controller: _echo,
@@ -291,6 +340,29 @@ class _CommandsScreenState extends State<CommandsScreen> {
   bool get _serialFocused => FocusManager.instance.primaryFocus?.context?.widget is EditableText;
 }
 
+/// A card with a 4-pixel bar down its left edge. The bar is blue when the
+/// tab's tier may run the card's commands and red when the device will
+/// refuse them.
+class _CommandCard extends StatelessWidget {
+  const _CommandCard({required this.permitted, required this.child});
+
+  final bool permitted;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(left: BorderSide(width: 4, color: permitted ? const Color(0xFF0014A8) : const Color(0xFFC62828))),
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// The Loop tab: start and stop the soak loop and watch its counters.
 class LoopScreen extends StatelessWidget {
   const LoopScreen({super.key});
@@ -299,7 +371,7 @@ class LoopScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final vm = context.watch<LoopViewModel>();
     final loop = context.watch<SoakLoop>();
-    final selected = context.watch<DeviceSelection>().value;
+    final selected = context.watch<SelectedDevice>();
     final started = loop.started != null;
     String ms(double? value) => value == null ? '—' : '${value.toStringAsFixed(0)} ms';
     String two(int v) => v.toString().padLeft(2, '0');
@@ -307,13 +379,14 @@ class LoopScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        const DeviceHeader(),
         Text(loop.isRunning ? 'Loop (running)' : 'Loop', style: Theme.of(context).textTheme.titleLarge),
         Row(children: [
-          FilledButton(key: const ValueKey('loop-start'), onPressed: !loop.isRunning && selected != null ? vm.start : null, child: const Text('Start')),
+          FilledButton(key: const ValueKey('loop-start'), onPressed: !loop.isRunning && selected.id != null ? vm.start : null, child: const Text('Start')),
           const SizedBox(width: 8),
           OutlinedButton(key: const ValueKey('loop-stop'), onPressed: loop.isRunning ? vm.stop : null, child: const Text('Stop')),
         ]),
-        const Text('The loop echoes each cycle, which requires the high-privilege pairing.', style: TextStyle(fontSize: 12)),
+        const Text('Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.', style: TextStyle(fontSize: 12)),
         const SizedBox(height: 8),
         _StatRow('Device', loop.deviceName.isEmpty ? '—' : loop.deviceName, 'loop-device'),
         _StatRow('Tests', started ? '${loop.tests}' : '—', 'loop-tests'),

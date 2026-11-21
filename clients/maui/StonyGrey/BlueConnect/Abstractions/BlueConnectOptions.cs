@@ -13,26 +13,19 @@ public class BlueConnectOptions
     public int CommandTimeoutSeconds { get; set; } = 10;
 
     /// <summary>
-    /// How long one <c>Connect</c> call keeps retrying after a failed attempt.
-    /// Each attempt is bounded by <see cref="ConnectTimeoutSeconds"/>; attempts
-    /// repeat, a second apart, until one succeeds or this window (measured
-    /// from the first attempt) runs out, at which point the last failure is
-    /// reported. 0 retries until the caller cancels. Covers a device that is
-    /// briefly out of range as well as the platform stack's own sporadic
-    /// failures (Android's GATT status 133, or a connect that arrives on an ACL
-    /// the stack is tearing down and then finds an empty attribute cache).
-    /// Every retry is logged as a warning.
+    /// How long one <c>Connect</c> call retries after a failed attempt.
+    /// Attempts repeat a second apart until one succeeds or this window runs
+    /// out, and the last failure is then reported. 0 retries until the caller
+    /// cancels. This covers a device briefly out of range and the platform
+    /// stack's sporadic failures, such as Android's GATT status 133.
     /// </summary>
     public int ConnectRetryTimeoutSeconds { get; set; } = 30;
 
     /// <summary>
-    /// When true, connect retries also stop as soon as the scanner has not
-    /// seen an advertisement from the device within its expiry window
-    /// (<see cref="BlueConnectConstants.ScannerExpirationSeconds"/>): a device
-    /// that has gone out of range or off is given up on without waiting for
-    /// the retry window, and the last failure is reported. Requires a running
-    /// scan; with no scan the device always looks silent, so leave this off
-    /// for clients that connect without scanning.
+    /// When true, connect retries also stop once the scanner has not heard the
+    /// device within <see
+    /// cref="BlueConnectConstants.ScannerExpirationSeconds"/>. Needs a running
+    /// scan, so leave it off for clients that connect without scanning.
     /// </summary>
     public bool RetryOnlyWhileAdvertising { get; set; }
 
@@ -43,10 +36,9 @@ public class BlueConnectOptions
     public int MaxCycleDelaySeconds { get; set; } = 5;
 
     /// <summary>
-    /// Controls the payload of the per-cycle Verdigris Echo command: when true a
-    /// large random payload spanning multiple MTUs is used (stressing framing and
-    /// reassembly in both directions); when false a small 16-byte ping is used.
-    /// The echoed payload is always verified byte-for-byte.
+    /// When true, the Echo command in each loop cycle carries a large random
+    /// payload that spans several MTUs. When false it carries 16 bytes. The
+    /// echoed payload is always compared byte for byte.
     /// </summary>
     public bool IsEchoVerificationEnabled { get; set; }
 

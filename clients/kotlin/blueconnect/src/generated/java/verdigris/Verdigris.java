@@ -3848,10 +3848,9 @@ public final class Verdigris {
   }
   /**
    * <pre>
-   * Pairing ceremony (only meaningful inside a secure session): the device arms
-   * a confirmation window and succeeds once its button is pressed, pinning the
-   * session's client key into the requested privilege slot (one pinned client
-   * per tier). Unpair clears the caller's own slot.
+   * Pairing, inside a secure session. The device waits for its button and then
+   * pins the session's client key into the requested slot. Unpair clears the
+   * caller's own slot.
    * </pre>
    *
    * Protobuf type {@code verdigris.PairRequest}
@@ -3991,10 +3990,9 @@ public final class Verdigris {
 
     /**
      * <pre>
-     * Pairing ceremony (only meaningful inside a secure session): the device arms
-     * a confirmation window and succeeds once its button is pressed, pinning the
-     * session's client key into the requested privilege slot (one pinned client
-     * per tier). Unpair clears the caller's own slot.
+     * Pairing, inside a secure session. The device waits for its button and then
+     * pins the session's client key into the requested slot. Unpair clears the
+     * caller's own slot.
      * </pre>
      *
      * Protobuf type {@code verdigris.PairRequest}
@@ -4509,10 +4507,8 @@ public final class Verdigris {
   }
   /**
    * <pre>
-   * Enrollment (only inside a session opened with the device's factory
-   * enrollment key, which may send nothing else): pins the caller-supplied
-   * client public key into the low-privilege slot, replacing any earlier
-   * occupant, so exactly one enrolled client holds that slot at a time.
+   * Enrollment, inside a session opened with the device's enrollment key. Pins
+   * the given client public key into the low slot, replacing any occupant.
    * </pre>
    *
    * Protobuf type {@code verdigris.EnrollRequest}
@@ -4637,10 +4633,8 @@ public final class Verdigris {
 
     /**
      * <pre>
-     * Enrollment (only inside a session opened with the device's factory
-     * enrollment key, which may send nothing else): pins the caller-supplied
-     * client public key into the low-privilege slot, replacing any earlier
-     * occupant, so exactly one enrolled client holds that slot at a time.
+     * Enrollment, inside a session opened with the device's enrollment key. Pins
+     * the given client public key into the low slot, replacing any occupant.
      * </pre>
      *
      * Protobuf type {@code verdigris.EnrollRequest}

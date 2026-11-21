@@ -6,13 +6,11 @@ using System.Buffers.Text;
 namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
-/// What a factory enrollment QR carries:
-/// <c>SGNE1:&lt;base64url blob&gt;[:&lt;NAME&gt;]</c>, where the blob is the
-/// enrollment X25519 private key (32) ‖ the device's X25519 public key (32).
-/// Unlike an <c>SGNK1</c> credential, the enrollment key is not the phone's
-/// identity: a session opened with it may only <c>Enroll</c> the phone's own
-/// key into the device's low slot, after which the phone discards it. The
-/// card proves possession of the kit; the phone's key never leaves the phone.
+/// What an enrollment QR carries: <c>SGNE1:&lt;base64url
+/// blob&gt;[:&lt;NAME&gt;]</c>. The blob is the enrollment X25519 private key
+/// (32) followed by the device's X25519 public key (32). A session opened with
+/// the enrollment key may only <c>Enroll</c> the phone's own key into the low
+/// slot. The phone then discards the enrollment key.
 /// </summary>
 public sealed record NoiseEnrollmentPayload(byte[] EnrollmentPrivateKey, byte[] DevicePublicKey, string? DeviceName)
 {

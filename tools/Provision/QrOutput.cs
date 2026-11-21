@@ -30,12 +30,9 @@ internal static class QrOutput
     }
 
     /// <summary>
-    /// The printable label: the QR plus a main caption underneath (the
-    /// tier), a smaller sub-caption in gray, and —
-    /// when given — the full payload text wrapped in small monospace lines,
-    /// so the label works without a camera (paste it into the app's payload
-    /// field). The text is exactly as secret as the QR: both ARE the
-    /// credential.
+    /// The printable label: the QR with a caption underneath, a smaller caption
+    /// in gray, and, when given, the payload text in small monospace lines. The
+    /// text is as secret as the QR.
     /// </summary>
     public static string ToLabeledSvg(QrCode qr, string caption, string subCaption, string? payload = null)
     {
@@ -48,7 +45,7 @@ internal static class QrOutput
         var viewBox = $"viewBox=\"0 0 {size} {size}\"";
         if (!svg.Contains(viewBox))
         {
-            // Library output format changed; ship the plain QR rather than a broken label.
+            // The library's output format changed. Write the plain QR.
             Console.Error.WriteLine("warning: unexpected SVG layout; writing the QR without a text label");
             return svg;
         }

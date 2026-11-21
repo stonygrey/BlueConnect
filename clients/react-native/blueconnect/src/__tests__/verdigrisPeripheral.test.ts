@@ -48,7 +48,7 @@ class FakeDevice {
     let transport = null as ReturnType<typeof responder.writeMessage>['transport'];
     const message1 = await this.readFrame(FrameType.handshake);
     responder.readMessage(message1);
-    const reply = responder.writeMessage(Uint8Array.of(0x5a));
+    const reply = responder.writeMessage();
     await this.segments.write(FrameType.bundle(FrameType.handshake, reply.message));
     transport = reply.transport;
     if (!pinned) {
@@ -162,7 +162,7 @@ test('a forged sealed frame fails authentication', async () => {
     FrameType.split(await responder.read());
     const reply = NoiseProtocol.parse('Noise_XX_25519_AESGCM_SHA256').createHandshake({ initiator: false, localStatic: NoiseProtocol.parse('Noise_XX_25519_AESGCM_SHA256').generateKeyPair() });
     reply.readMessage(new Uint8Array(32));
-    await responder.write(FrameType.bundle(FrameType.handshake, reply.writeMessage(Uint8Array.of(0x5a)).message));
+    await responder.write(FrameType.bundle(FrameType.handshake, reply.writeMessage().message));
     await responder.read();
     await responder.read();
     const forged = new Uint8Array(8 + tagLength).fill(0xee);

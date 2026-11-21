@@ -11,16 +11,15 @@ struct LoopView: View {
         let loop = model.loop
         List {
             Section {
+                DeviceHeader()
                 Text(loop.isRunning ? "Loop (running)" : "Loop")
                     .font(.title3)
                 HStack {
                     Button("Start") {
-                        if let device = model.selected {
-                            Task { await loop.start(device) }
-                        }
+                        Task { await loop.start() }
                     }
                     .accessibilityIdentifier("loop-start")
-                    .disabled(loop.isRunning || model.selected == nil)
+                    .disabled(loop.isRunning || model.selectedDevice.id == nil)
                     Button("Stop") {
                         Task { await loop.stop() }
                     }
@@ -28,7 +27,7 @@ struct LoopView: View {
                     .disabled(!loop.isRunning)
                 }
                 .buttonStyle(.bordered)
-                Text("The loop echoes each cycle, which requires the high-privilege pairing.")
+                Text("Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

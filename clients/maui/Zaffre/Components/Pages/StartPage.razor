@@ -1,0 +1,24 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/"
+@using Zaffre.Services.Abstractions
+@inject NavigationManager Navigation
+@inject INoiseCredentialService NoiseCredentialService
+@inject SelectedDevice SelectedDevice
+
+@* The app opens on the commands of the paired device it last worked with.
+   With no such device it opens on the device list, because everything
+   starts with a selection. *@
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await SelectedDevice.Ready;
+
+        var id = SelectedDevice.State.Id;
+        var route = NoiseCredentialService.State.For(id, PairingRole.High).IsPaired ? "/high"
+            : NoiseCredentialService.State.For(id, PairingRole.Low).IsPaired ? "/low"
+            : "/devices";
+        Navigation.NavigateTo(route, replace: true);
+    }
+}

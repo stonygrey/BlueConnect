@@ -4,49 +4,33 @@
 import BlueConnect
 import SwiftUI
 
-/// Navigation: the scan list is the root, and a device's pages
-/// exist only once a device has been selected, with the system back button
-/// returning to the list. Toasts overlay everything.
+/// The five tabs: Devices, Noise, High, Low, and Loop. Every tab opens with no
+/// device selected, and its buttons are disabled until one is. Toasts overlay
+/// everything.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
-    @State private var path: [String] = []
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScanView { device in
-                model.selected = device
-                path = [device.id]
+        @Bindable var model = model
+        TabView(selection: $model.tab) {
+            Tab("Devices", systemImage: "antenna.radiowaves.left.and.right", value: AppTab.devices) {
+                ScanView()
             }
-            .navigationDestination(for: String.self) { _ in
-                DeviceView()
+            Tab("Noise", systemImage: "lock.shield", value: AppTab.noise) {
+                NoiseView()
+            }
+            Tab("High", systemImage: "arrow.up.circle", value: AppTab.high) {
+                CommandsView(tier: .high)
+            }
+            Tab("Low", systemImage: "arrow.down.circle", value: AppTab.low) {
+                CommandsView(tier: .low)
+            }
+            Tab("Loop", systemImage: "repeat", value: AppTab.loop) {
+                LoopView()
             }
         }
         .overlay(alignment: .bottom) {
             ToastOverlay()
         }
-    }
-}
-
-/// The selected device's pages: the Noise trust tab, the Low and High
-/// command tabs, and the Loop tab, under the device's name.
-struct DeviceView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        TabView {
-            Tab("Noise", systemImage: "lock.shield") {
-                NoiseView()
-            }
-            Tab("Low", systemImage: "arrow.down.circle") {
-                CommandsView(tier: .low)
-            }
-            Tab("High", systemImage: "arrow.up.circle") {
-                CommandsView(tier: .high)
-            }
-            Tab("Loop", systemImage: "repeat") {
-                LoopView()
-            }
-        }
-        .navigationTitle(model.selected?.localName ?? "")
     }
 }

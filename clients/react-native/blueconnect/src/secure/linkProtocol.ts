@@ -54,12 +54,14 @@ export class LinkIdentity {
 
 /**
  * What a session is opened with: this side's identity and, once paired, the
- * device key it must present. No endorsement: this library does not carry
- * client certificates.
+ * device key it must present. `endorsement` is an optional
+ * `ClientEndorsement` blob for `identity`, which a Noise XX handshake sends
+ * in message 3.
  */
 export class LinkSecurity {
   constructor(
     readonly identity: LinkIdentity,
-    readonly pinnedPeerKey: Uint8Array | null
+    readonly pinnedPeerKey: Uint8Array | null,
+    readonly endorsement: Uint8Array | null = null
   ) {}
 }

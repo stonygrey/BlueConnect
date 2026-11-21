@@ -18,7 +18,19 @@ import 'universal_ble_scanner.dart';
 /// operations itself and returns futures, so this class only orders them:
 /// connect, request the MTU, discover, subscribe, then one write at a time.
 final class BackendPeripheral implements BlePeripheral {
-  BackendPeripheral(this._scanner, this.advertisement, this._options);
+  BackendPeripheral(this._scanner, this._initial, this._options);
+
+  /// How recent the last advertisement must be for a connect to start at once,
+  /// and how long a connect waits to hear the device otherwise. Both values
+  /// were found by trial.
+  static const _heardWithin = Duration(seconds: 2);
+  static const _waitToBeHeard = Duration(seconds: 3);
+
+  /// The advertisement this peripheral was created from.
+  final Advertisement _initial;
+
+  /// The platform id of the current or the last connect attempt.
+  late String _target = _initial.platformId;
 
   final BackendScanner _scanner;
   final BlueConnectOptions _options;
@@ -30,8 +42,10 @@ final class BackendPeripheral implements BlePeripheral {
   bool _closed = false;
   int _mtu = 0;
 
+  /// The device's latest advertisement. Once the scanner has dropped the
+  /// device, it is the advertisement this peripheral was created from.
   @override
-  final Advertisement advertisement;
+  Advertisement get advertisement => _scanner.current(_initial.id) ?? _initial;
 
   @override
   bool get isConnected => _connected;
@@ -51,7 +65,7 @@ final class BackendPeripheral implements BlePeripheral {
       options: _options,
       name: advertisement.localName,
       isPresent: () {
-        final seen = _scanner.lastSeen(advertisement.id);
+        final seen = _scanner.lastSeen(_initial.id);
         return seen != null && DateTime.now().difference(seen) <= BlueConnectConstants.scannerExpiration;
       },
       attempt: _connectOnce,
@@ -59,7 +73,25 @@ final class BackendPeripheral implements BlePeripheral {
   }
 
   Future<void> _connectOnce(Duration timeout) async {
-    _scanner.register(advertisement.id);
+    // The device changes address from time to time and does not advertise while
+    // connected, so an old advertisement may hold an address it has left. The
+    // attempt waits a moment to hear the device again, then goes ahead with the
+    // address it has.
+    if (_scanner.isScanning) {
+      await _scanner.seenSince(_initial.id, DateTime.now().subtract(_heardWithin), _waitToBeHeard);
+    }
+    // A recognized device keeps its id when it changes address, so the
+    // platform id is read for each attempt. The listeners of the address it
+    // has left are cancelled.
+    final target = advertisement.platformId;
+    if (target != _target) {
+      await _values?.cancel();
+      await _connection?.cancel();
+      _values = null;
+      _connection = null;
+      _target = target;
+    }
+    _scanner.register(_initial.id);
     try {
       await _connectCore().timeout(timeout);
       _connected = true;
@@ -74,7 +106,7 @@ final class BackendPeripheral implements BlePeripheral {
   }
 
   Future<void> _connectCore() async {
-    final id = advertisement.id;
+    final id = _target;
     _connection ??= UniversalBle.connectionStream(id).listen((connected) {
       if (!connected && _connected) {
         _connected = false;
@@ -109,7 +141,7 @@ final class BackendPeripheral implements BlePeripheral {
   @override
   Future<void> disconnect() async {
     if (!_connected) return;
-    await UniversalBle.disconnect(advertisement.id);
+    await UniversalBle.disconnect(_target);
     _connected = false;
     _states.add(ConnectionState.disconnected);
   }
@@ -126,7 +158,7 @@ final class BackendPeripheral implements BlePeripheral {
     var offset = 0;
     while (offset < bytes.length) {
       final end = offset + chunk < bytes.length ? offset + chunk : bytes.length;
-      await UniversalBle.write(advertisement.id, _options.serviceUuid, _options.rxCharacteristicUuid, bytes.sublist(offset, end));
+      await UniversalBle.write(_target, _options.serviceUuid, _options.rxCharacteristicUuid, bytes.sublist(offset, end));
       offset = end;
     }
   }
@@ -146,14 +178,14 @@ final class BackendPeripheral implements BlePeripheral {
     }
     await _values?.cancel();
     await _connection?.cancel();
-    _scanner.unregister(advertisement.id);
+    _scanner.unregister(_initial.id);
     _received.close(BleTransportException('The peripheral has been closed.'));
     await _states.close();
   }
 
   Future<void> _abortConnect() async {
     try {
-      await UniversalBle.disconnect(advertisement.id).timeout(const Duration(seconds: 5));
+      await UniversalBle.disconnect(_target).timeout(const Duration(seconds: 5));
     } catch (_) {
       // Best effort; the attempt already failed.
     }

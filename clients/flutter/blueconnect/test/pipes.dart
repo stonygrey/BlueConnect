@@ -7,9 +7,11 @@ import 'package:blueconnect/blueconnect.dart';
 
 final pipeAdvertisement = Advertisement(
   id: 'pipe',
+  platformId: 'pipe',
   localName: 'pipe',
   isConnectable: true,
   isSecured: false,
+  identityTokens: Uint8List(0),
   rssi: const Rssi.single(-50),
   timestamp: DateTime.now(),
 );

@@ -11,11 +11,10 @@ using StonyGrey.BlueConnect.Secure;
 namespace StonyGrey.BlueConnect.Provision;
 
 /// <summary>
-/// Loopback validation of the secure link: a client and a device identity run
-/// the Noise XX handshake over an in-memory byte pipe and exchange sealed
-/// messages. Also proves the negative cases (wrong pin, tampered ciphertext,
-/// all-zero DH, oversize message 1) and the protocol constants / message
-/// sizes, so prologue or payload drift fails here instead of on a board.
+/// Loopback check of the secure link. A client and a device run the handshake
+/// over an in-memory pipe and exchange sealed messages. It also covers the
+/// failure cases (wrong pin, tampered ciphertext, all-zero DH, oversize message
+/// 1) and the message sizes.
 /// </summary>
 internal static class SelfTest
 {
@@ -24,9 +23,9 @@ internal static class SelfTest
         var client = LinkIdentity.Generate();
         var device = LinkIdentity.Generate();
 
-        // Success path: both sides pin each other (post-pairing state). A
-        // pinned initiator opens with IK — two messages — and the responder
-        // enforces its own pin against the key IK message 1 proves.
+        // Success path: both sides pin each other. A pinned initiator opens
+        // with IK, and the responder checks its own pin against the key that IK
+        // message 1 proves.
         var (clientPipe, devicePipe) = InMemoryPeripheral.CreatePair();
         using var clientLink = new SecureLink(clientPipe, 4096, new LinkSecurity(client, device.StaticPublicKey), initiator: true, NullLogger.Instance);
         using var deviceLink = new SecureLink(devicePipe, 4096, new LinkSecurity(device, client.StaticPublicKey), initiator: false, NullLogger.Instance);
@@ -50,12 +49,12 @@ internal static class SelfTest
 
         Check(LinkProtocol.Name == "Noise_XX_25519_AESGCM_SHA256", "suite name");
         Check(SecureLink.Prologue.AsSpan().SequenceEqual("BlueConnectLink/1"u8), "prologue");
-        Check(SecureLink.HandshakePayload.AsSpan().SequenceEqual((byte[])[0x5A]), "handshake payload");
+        Check(SecureLink.HandshakePayload.Length == 0, "handshake payload");
         Check(SecureLink.HandshakeMessage1Length == 32, "message 1 length");
-        Check(SecureLink.HandshakeMessage2Length == 97, "message 2 length");
-        Check(SecureLink.HandshakeMessage3Length == 65, "message 3 length");
-        Check(SecureLink.IkHandshakeMessage1Length == 97, "IK message 1 length");
-        Check(SecureLink.IkHandshakeMessage2Length == 49, "IK message 2 length");
+        Check(SecureLink.HandshakeMessage2Length == 96, "message 2 length");
+        Check(SecureLink.HandshakeMessage3Length == 64, "message 3 length");
+        Check(SecureLink.IkHandshakeMessage1Length == 96, "IK message 1 length");
+        Check(SecureLink.IkHandshakeMessage2Length == 48, "IK message 2 length");
 
         // Torann produces exactly the advertised message sizes for this dialect.
         var protocol = Torann.NoiseProtocol.Parse(LinkProtocol.Name);
@@ -121,9 +120,8 @@ internal static class SelfTest
             }
             catch (Exception ex) when (ex is LinkSecurityException or OperationCanceledException)
             {
-                // Under IK the impostor cannot even decrypt message 1 (it is
-                // encrypted to the pinned key), so the client sees silence —
-                // the same signature a wiped device produces.
+                // Under IK the impostor cannot decrypt message 1, which is
+                // encrypted to the pinned key, so the client gets no reply.
                 Check(true, "impostor device rejected");
             }
         }
@@ -153,8 +151,7 @@ internal static class SelfTest
             Check(true, "tampered frame rejected");
         }
 
-        // A handshake frame injected after Split must not tear the session down
-        // (the host ignores it; the firmware now drops rather than restarting).
+        // A handshake frame after Split must not restart the session.
         var (clientPipe4, devicePipe4) = InMemoryPeripheral.CreatePair();
         using var clientLink4 = new SecureLink(clientPipe4, 4096, new LinkSecurity(client, device.StaticPublicKey), initiator: true, NullLogger.Instance);
         using var deviceLink4 = new SecureLink(devicePipe4, 4096, new LinkSecurity(device, client.StaticPublicKey), initiator: false, NullLogger.Instance);

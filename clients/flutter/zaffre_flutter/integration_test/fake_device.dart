@@ -21,9 +21,11 @@ final class LoopbackPipe implements BlePeripheral {
   @override
   Advertisement get advertisement => Advertisement(
         id: 'pipe',
+        platformId: 'pipe',
         localName: 'pipe',
         isConnectable: true,
         isSecured: false,
+        identityTokens: Uint8List(0),
         rssi: const Rssi.single(-50),
         timestamp: DateTime.now(),
       );
@@ -60,11 +62,10 @@ final class LoopbackPipe implements BlePeripheral {
 
 typedef Handler = List<Response> Function(Request request);
 
-/// An in-process Verdigris responder on the far end of a [LoopbackPipe]: it
-/// runs Torann's responder side of the handshake (XX or IK, selected by the
-/// length of message 1 as the firmware does), then answers each sealed
-/// request through [handler]. It runs on the device because Torann's Dart
-/// API calls the native implementation through Pigeon.
+/// A Verdigris responder on the far end of a [LoopbackPipe]. It runs Torann's
+/// responder side of the handshake, XX or IK by the length of message 1, and
+/// answers each sealed request through [handler]. It runs on the device,
+/// because Torann's Dart API calls native code.
 final class FakeDevice {
   FakeDevice(this._pipe, this.identity, {Handler? handler}) : _handler = handler ?? echoHandler;
 
@@ -73,6 +74,9 @@ final class FakeDevice {
   final Handler _handler;
   final List<int> observedHandshakeLengths = [];
   String observedPattern = '';
+
+  /// The payload of XX message 3, which is the single byte or an endorsement.
+  Uint8List? observedMessage3Payload;
   bool _stopped = false;
   Future<void>? _serving;
 
@@ -125,7 +129,7 @@ final class FakeDevice {
           final handshake = await (await LinkProtocol.ik()).createHandshake(initiator: false, prologue: SecureLink.prologue, localStatic: keyPair);
           try {
             final read1 = await handshake.readMessage(message1);
-            if (read1.payload.length != 1 || read1.payload[0] != 0x5A) throw StateError('IK message 1 payload');
+            if (read1.payload.isNotEmpty) throw StateError('IK message 1 payload');
             final write2 = await handshake.writeMessage(SecureLink.handshakePayload);
             observedHandshakeLengths.add(write2.message.length);
             await segments.write(FrameType.bundle(FrameType.handshake, write2.message));
@@ -146,7 +150,11 @@ final class FakeDevice {
             if (type3 != FrameType.handshake) throw StateError('XX message 3 type');
             observedHandshakeLengths.add(message3.length);
             final read3 = await handshake.readMessage(message3);
-            if (read3.payload.length != 1 || read3.payload[0] != 0x5A) throw StateError('XX message 3 payload');
+            // A device without a CA root accepts a well-formed endorsement
+            // and ignores it.
+            final empty = read3.payload.isEmpty;
+            if (!empty && !ClientEndorsement.isBlob(read3.payload)) throw StateError('XX message 3 payload');
+            observedMessage3Payload = read3.payload;
             transport = read3.transport!;
           } finally {
             await handshake.close();

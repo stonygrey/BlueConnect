@@ -9,7 +9,7 @@ import { ScanScreen } from '../src/ui/ScanScreen';
 export default function Index() {
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
-      <ScanScreen onSelect={() => router.push('/device/noise')} />
+      <ScanScreen onSelect={() => router.navigate('/noise')} />
     </SafeAreaView>
   );
 }

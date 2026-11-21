@@ -23,6 +23,8 @@ export 'src/core/segment_header.dart';
 export 'src/core/segment_link.dart';
 export 'src/generated/verdigris.pb.dart';
 export 'src/generated/verdigris.pbenum.dart';
+export 'src/secure/advertising_identity.dart';
+export 'src/secure/client_endorsement.dart';
 export 'src/secure/frame_type.dart';
 export 'src/secure/link_protocol.dart';
 export 'src/secure/noise_payloads.dart';

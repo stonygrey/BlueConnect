@@ -4,12 +4,16 @@
 import BlueConnect
 import SwiftUI
 
-/// The trust tab: one pairing card per tier, High first.
+/// The Noise tab: the app's pairings with the selected device, one card per
+/// tier, High first.
 struct NoiseView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         List {
+            Section {
+                DeviceHeader()
+            }
             Section {
                 Text("Noise XX link security; each tier is enabled independently.")
                 Label("Pair: Mutual key pinning, confirmed with the board's button.", systemImage: "link")
@@ -31,30 +35,30 @@ struct PairingCard: View {
     @State private var scanning = false
 
     var body: some View {
-        let credential = model.pairings.credential(tier)
+        let pairing = model.pairings.pairing(model.selectedDevice.id, tier)
         VStack(alignment: .leading, spacing: 8) {
             Label {
-                Text("\(tier.title): \(stateLabel(credential))")
+                Text("\(tier.title): \(pairing?.origin.label ?? "Unsecured")")
                     .font(.headline)
                     .accessibilityIdentifier("title-\(tier.rawValue)")
             } icon: {
-                Image(systemName: credential.isPaired ? "iphone.radiowaves.left.and.right" : "iphone.slash")
-                    .foregroundStyle(iconColor(credential))
+                Image(systemName: pairing != nil ? "iphone.radiowaves.left.and.right" : "iphone.slash")
+                    .foregroundStyle(iconColor(pairing))
             }
-            Text(status(credential))
+            Text(status(pairing))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("status-\(tier.rawValue)")
-            if credential.isPaired {
+            if pairing != nil {
                 Button("Unpair") {
-                    Task { await model.commands.unpair(model.selected, tier: tier) }
+                    Task { await model.commands.unpair(tier: tier) }
                 }
                 .accessibilityIdentifier("unpair-\(tier.rawValue)")
                 .disabled(!model.canRun)
             } else {
                 HStack(alignment: .firstTextBaseline) {
                     Button("Pair") {
-                        Task { await model.commands.pair(model.selected, tier: tier) }
+                        Task { await model.commands.pair(tier: tier) }
                     }
                     .accessibilityIdentifier("pair-\(tier.rawValue)")
                     .disabled(!model.canRun)
@@ -68,7 +72,7 @@ struct PairingCard: View {
                         scanning = true
                     }
                     .accessibilityIdentifier("scan-\(tier.rawValue)")
-                    .disabled(!model.canRun)
+                    .disabled(model.commands.isBusy || model.loop.isRunning)
                     Text("Provision from the QR created over USB, or an enrollment card.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -88,28 +92,26 @@ struct PairingCard: View {
         .sheet(isPresented: $scanning) {
             QrScannerSheet { text in
                 scanning = false
-                Task { await model.commands.provision(model.selected, tier: tier, text: text) }
+                Task { await model.commands.provision(tier: tier, text: text) }
             }
         }
     }
 
-    private func stateLabel(_ credential: TierCredential) -> String {
-        credential.isPaired ? (credential.origin ?? .paired).label : "Unsecured"
+    private func iconColor(_ pairing: TierPairing?) -> Color {
+        guard pairing != nil else { return .secondary }
+        return model.advertising != nil ? .green : .orange
     }
 
-    private func iconColor(_ credential: TierCredential) -> Color {
-        guard credential.isPaired else { return .secondary }
-        return model.selected?.isSecured == true ? .green : .orange
-    }
-
-    private func status(_ credential: TierCredential) -> String {
-        guard credential.isPaired else {
+    /// The scanner lists a device under its device id only when its tokens
+    /// match one of the app's pairings. A paired device in the scan list is
+    /// therefore one the app can open a session with.
+    private func status(_ pairing: TierPairing?) -> String {
+        guard pairing != nil else {
             return "Not paired (\(tier.rawValue)). Pair to run this page's commands"
         }
-        if model.selected?.isSecured == true {
+        if model.advertising != nil {
             return "Sessions are encrypted."
         }
-        let with = credential.deviceName.map { " with '\($0)'" } ?? ""
-        return "Paired (\(tier.rawValue))\(with), but the device reports no pairings. It may have been reset; unpair to start over."
+        return "Paired (\(tier.rawValue)), but the device is not advertising to this app. It may be out of range, or it may have been reset. Unpair to start over."
     }
 }

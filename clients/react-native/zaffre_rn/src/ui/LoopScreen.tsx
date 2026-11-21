@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useApp } from '../state/container';
 import { useObservable } from '../state/observable';
+import { DeviceHeader } from './DeviceHeader';
 import { usePalette } from './theme';
 import { Body, Button, Caption, Title } from './widgets';
 
@@ -12,10 +13,9 @@ import { Body, Button, Caption, Title } from './widgets';
 export function LoopScreen() {
   const app = useApp();
   useObservable(app.loop);
-  useObservable(app.selection);
+  useObservable(app.selected);
   const palette = usePalette();
   const loop = app.loop;
-  const selected = app.selection.value;
   const started = loop.started !== null;
   const ms = (value: number | null) => (value === null ? '—' : `${value.toFixed(0)} ms`);
   const two = (v: number) => String(v).padStart(2, '0');
@@ -32,20 +32,19 @@ export function LoopScreen() {
   ];
   return (
     <ScrollView style={{ backgroundColor: palette.background }} contentContainerStyle={styles.content}>
+      <DeviceHeader />
       <Title>{loop.isRunning ? 'Loop (running)' : 'Loop'}</Title>
       <View style={styles.row}>
         <Button
           label="Start"
           variant="filled"
-          disabled={loop.isRunning || selected === null}
-          onPress={() => {
-            if (selected !== null) loop.start(selected);
-          }}
+          disabled={loop.isRunning || app.selected.id === null}
+          onPress={() => loop.start()}
           testID="loop-start"
         />
         <Button label="Stop" disabled={!loop.isRunning} onPress={() => loop.stop()} testID="loop-stop" />
       </View>
-      <Caption>The loop echoes each cycle, which requires the high-privilege pairing.</Caption>
+      <Caption>Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.</Caption>
       <View style={styles.gap} />
       {rows.map(([label, value, tag]) => (
         <View key={tag} style={styles.stat}>

@@ -13,6 +13,25 @@ public enum BlueConnectConstants {
     public static let lowPrivilegePairedFlag: UInt8 = 0x01
     public static let highPrivilegePairedFlag: UInt8 = 0x02
     public static let securedStatusMask: UInt8 = lowPrivilegePairedFlag | highPrivilegePairedFlag
+    /// The format version of the manufacturer data, the byte after the status
+    /// byte. Version 1 is followed by two identity tokens, low slot then high.
+    public static let advertisementFormatVersion: UInt8 = 0x01
+    public static let identityTokenNonceLength = 4
+    public static let identityTokenTagLength = 4
+    /// One identity token: a nonce followed by a truncated MAC.
+    public static let identityTokenLength = identityTokenNonceLength + identityTokenTagLength
+    /// Shown for a device that advertises no name. The firmware advertises
+    /// its serial number only while it is in pairing mode.
+    public static let anonymousDeviceName = "Verdigris"
+
+    /// The name shown for a device: "Verdigris NNNN" when it advertises its
+    /// serial number NNNN as its local name, and "Verdigris" when it
+    /// advertises none. The firmware sends only the digits, to save
+    /// advertising bytes.
+    public static func displayName(_ advertisedName: String?) -> String {
+        guard let advertisedName, !advertisedName.isEmpty else { return anonymousDeviceName }
+        return advertisedName.hasPrefix(anonymousDeviceName) ? advertisedName : "\(anonymousDeviceName) \(advertisedName)"
+    }
 }
 
 /// Connection and command policy. The app uses the defaults as they stand;

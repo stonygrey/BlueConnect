@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import '../abstractions/exceptions.dart';
 
 /// The one-byte frame type in front of every reassembled message
-/// (`documents/noise-security.md`, "Wire framing").
+/// (`documents/security.md`, "Wire framing").
 abstract final class FrameType {
   static const plaintext = 0x00;
   static const handshake = 0x01;

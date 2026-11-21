@@ -47,20 +47,53 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.stonygrey.blueconnect.abstractions.Advertisement
-import com.stonygrey.zaffre.data.CredentialOrigin
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.stonygrey.zaffre.data.Tier
-import com.stonygrey.zaffre.data.TierCredential
+import com.stonygrey.zaffre.data.TierPairing
 
-/** The scan list: name, address, padlock, and RSSI, strongest first. Tapping a row selects it. */
+/**
+ * The device selected on the Devices tab, which this tab's commands go to.
+ * The line is empty when no device is selected, and keeps its height so that
+ * the content below it does not move.
+ */
+@Composable
+private fun DeviceHeader(selected: com.stonygrey.zaffre.data.Selection?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(selected?.name ?: " ", Modifier.testTag("selected-name"), style = MaterialTheme.typography.headlineSmall)
+        if (selected != null) {
+            val paired = selected.paired != null
+            Chip(if (paired) "paired" else "selected", if (paired) Color(0xFF2E7D32) else Color(0xFF1565C0), "selected-state")
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, color: Color, tag: String) {
+    Text(
+        text,
+        Modifier.padding(start = 8.dp).background(color.copy(alpha = 0.2f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp).testTag(tag),
+        style = MaterialTheme.typography.labelSmall,
+    )
+}
+
+/**
+ * The Devices tab: the devices that are advertising, each with its name, id,
+ * the tiers the app is paired in, a padlock for an advertised pairing, and
+ * RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
+ * Tapping a row selects the device and opens the Noise tab.
+ */
 @Composable
 fun ScanScreen(scan: ScanViewModel, modifier: Modifier = Modifier) {
     val devices by scan.devices.collectAsState()
     val selected by scan.selected.collectAsState()
+    val paired by scan.paired.collectAsState()
     val failure by scan.scanFailure.collectAsState()
     val context = LocalContext.current
     val build = remember(context) { buildLabel(context) }
@@ -81,7 +114,7 @@ fun ScanScreen(scan: ScanViewModel, modifier: Modifier = Modifier) {
             } else {
                 LazyColumn {
                     items(devices, key = { it.id }) { device ->
-                        DeviceRow(device, device.id == selected?.id) { scan.select(device) }
+                        DeviceRow(device, paired.firstOrNull { it.id == device.id }?.pairedAs, device.id == selected?.id) { scan.select(device) }
                     }
                 }
             }
@@ -96,13 +129,14 @@ fun ScanScreen(scan: ScanViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DeviceRow(device: Advertisement, isSelected: Boolean, onClick: () -> Unit) {
+private fun DeviceRow(device: Advertisement, pairedAs: String?, isSelected: Boolean, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("device-row").clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(device.localName, style = MaterialTheme.typography.titleMedium)
+                Text(device.localName, Modifier.testTag("device-name"), style = MaterialTheme.typography.titleMedium)
                 Text(device.id, style = MaterialTheme.typography.bodySmall)
             }
+            if (pairedAs != null) Chip(pairedAs, Color(0xFF2E7D32), "device-paired")
             Icon(
                 if (device.isSecured) Icons.Filled.Lock else Icons.Outlined.Lock,
                 contentDescription = if (device.isSecured) "Paired. Only the pinned client is accepted" else "Not paired. Any client can open an encrypted session",
@@ -115,30 +149,35 @@ private fun DeviceRow(device: Advertisement, isSelected: Boolean, onClick: () ->
     }
 }
 
-/** The trust tab: one pairing card per tier, High first. */
+/** The Noise tab: the app's pairings with the selected device, one card per tier, High first. */
 @Composable
-fun NoiseScreen(noise: NoiseViewModel, modifier: Modifier = Modifier) {
+fun NoiseScreen(noise: NoiseViewModel, scan: ScanViewModel, modifier: Modifier = Modifier) {
+    val selected by noise.selected.collectAsState()
+    val devices by scan.devices.collectAsState()
+    // The selected device's entry in the scan list, when it is advertising.
+    val advertising = devices.any { it.id == selected?.id }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DeviceHeader(selected)
         Text("Noise XX link security; each tier is enabled independently.")
         Text("Pair: Mutual key pinning, confirmed with the board's button.", style = MaterialTheme.typography.bodySmall)
-        PairingCard(noise, Tier.HIGH)
-        PairingCard(noise, Tier.LOW)
+        PairingCard(noise, Tier.HIGH, advertising)
+        PairingCard(noise, Tier.LOW, advertising)
     }
 }
 
 @Composable
-private fun PairingCard(noise: NoiseViewModel, tier: Tier) {
+private fun PairingCard(noise: NoiseViewModel, tier: Tier, advertising: Boolean) {
     val selected by noise.selected.collectAsState()
-    val credentials by noise.credentials.collectAsState()
     val pairResult by noise.pairResult.collectAsState()
     val canRun by noise.canRun.collectAsState()
-    val credential = credentials[tier] ?: return
+    val canScan by noise.canScan.collectAsState()
+    val pairing = selected?.paired?.get(tier)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val state = if (credential.isPaired) (credential.origin ?: CredentialOrigin.PAIRED).label else "Unsecured"
+            val state = pairing?.origin?.label ?: "Unsecured"
             Text("${tier.title}: $state", Modifier.testTag("title-${tier.key}"), style = MaterialTheme.typography.titleMedium)
-            Text(status(credential, tier, selected), Modifier.testTag("status-${tier.key}"), style = MaterialTheme.typography.bodySmall)
-            if (credential.isPaired) {
+            Text(status(pairing, tier, advertising), Modifier.testTag("status-${tier.key}"), style = MaterialTheme.typography.bodySmall)
+            if (pairing != null) {
                 OutlinedButton(onClick = { noise.unpair(tier) }, enabled = canRun, modifier = Modifier.testTag("unpair-${tier.key}")) { Text("Unpair") }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -150,7 +189,7 @@ private fun PairingCard(noise: NoiseViewModel, tier: Tier) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = { scanQr(context) { noise.provision(tier, it) } },
-                        enabled = canRun,
+                        enabled = canScan,
                         modifier = Modifier.testTag("scan-${tier.key}"),
                     ) { Text("Scan QR") }
                     Text("Provision from the QR created over USB, or an enrollment card.", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodySmall)
@@ -173,25 +212,35 @@ private fun scanQr(context: Context, onScanned: (String) -> Unit) {
         .addOnFailureListener { e -> Log.w("Zaffre", "QR scan failed.", e) }
 }
 
-private fun status(credential: TierCredential, tier: Tier, selected: Advertisement?): String {
-    if (!credential.isPaired) return "Not paired (${tier.key}). Pair to run this page's commands"
-    if (selected?.isSecured == true) return "Sessions are encrypted."
-    val with = credential.deviceName?.let { " with '$it'" } ?: ""
-    return "Paired (${tier.key})$with, but the device reports no pairings. It may have been reset; unpair to start over."
+/**
+ * The scanner lists a device under its device id only when its tokens match one
+ * of the app's pairings. A paired device in the scan list is therefore one the
+ * app can open a session with.
+ */
+private fun status(pairing: TierPairing?, tier: Tier, advertising: Boolean): String {
+    if (pairing == null) return "Not paired (${tier.key}). Pair to run this page's commands"
+    if (advertising) return "Sessions are encrypted."
+    return "Paired (${tier.key}), but the device is not advertising to this app. It may be out of range, or it may have been reset. Unpair to start over."
 }
 
-/** The Low and High tabs: the serial number, LED 1, and Echo cards. */
+/**
+ * The Low and High tabs: the serial number and Echo cards. The device enforces
+ * the tier, so on Low the serial number commands come back `PERMISSION_DENIED`.
+ * A card's bar is blue when this tab's tier may run its commands and red when
+ * the device will refuse them.
+ */
 @Composable
 fun CommandsScreen(noise: NoiseViewModel, tier: Tier, modifier: Modifier = Modifier) {
     val selected by noise.selected.collectAsState()
     val canRun by noise.canRun.collectAsState()
     val serialInput by noise.serialInput.collectAsState()
     val echoInput by noise.echoInput.collectAsState()
-    val ledOn by noise.ledOn.collectAsState()
+    // val ledOn by noise.ledOn.collectAsState()
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DeviceHeader(selected)
         Text(tier.title, style = MaterialTheme.typography.titleLarge)
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.privilegeBar(permitted = tier == Tier.HIGH).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Serial Number", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = serialInput[tier] ?: "",
@@ -205,44 +254,46 @@ fun CommandsScreen(noise: NoiseViewModel, tier: Tier, modifier: Modifier = Modif
                 }
             }
         }
+        // The LED card is switched off for now. The LED commands and their
+        // state in the models are kept.
+        // Card(Modifier.fillMaxWidth()) {
+        //     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        //         Text("LED 1", style = MaterialTheme.typography.titleMedium)
+        //         val on = ledOn[tier]
+        //         val label = when (on) {
+        //             true -> "LED 1 is on. Tap to switch it off"
+        //             false -> "LED 1 is off. Tap to switch it on"
+        //             null -> "LED 1 state not read yet. Tap to read it"
+        //         }
+        //         Row(verticalAlignment = Alignment.CenterVertically) {
+        //             Box(
+        //                 Modifier
+        //                     .size(44.dp)
+        //                     .background(
+        //                         when (on) {
+        //                             true -> Color(0xFFFBC02D)
+        //                             false -> Color.Gray
+        //                             null -> MaterialTheme.colorScheme.outline
+        //                         },
+        //                         CircleShape,
+        //                     )
+        //                     .testTag("led-${tier.key}")
+        //                     .clickable(enabled = canRun) { noise.tapLed(tier) },
+        //                 contentAlignment = Alignment.Center,
+        //             ) {
+        //                 if (on == null) Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White)
+        //             }
+        //             Spacer(Modifier.width(12.dp))
+        //             Text(label, Modifier.weight(1f).testTag("led-label-${tier.key}"), style = MaterialTheme.typography.bodySmall)
+        //             IconButton(onClick = { noise.readLed(tier) }, enabled = canRun, modifier = Modifier.testTag("led-read-${tier.key}")) {
+        //                 Icon(Icons.Filled.Refresh, contentDescription = "Read LED state")
+        //             }
+        //         }
+        //     }
+        // }
         Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LED 1", style = MaterialTheme.typography.titleMedium)
-                val on = ledOn[tier]
-                val label = when (on) {
-                    true -> "LED 1 is on. Tap to switch it off"
-                    false -> "LED 1 is off. Tap to switch it on"
-                    null -> "LED 1 state not read yet. Tap to read it"
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .background(
-                                when (on) {
-                                    true -> Color(0xFFFBC02D)
-                                    false -> Color.Gray
-                                    null -> MaterialTheme.colorScheme.outline
-                                },
-                                CircleShape,
-                            )
-                            .testTag("led-${tier.key}")
-                            .clickable(enabled = canRun) { noise.tapLed(tier) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (on == null) Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Text(label, Modifier.weight(1f).testTag("led-label-${tier.key}"), style = MaterialTheme.typography.bodySmall)
-                    IconButton(onClick = { noise.readLed(tier) }, enabled = canRun, modifier = Modifier.testTag("led-read-${tier.key}")) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Read LED state")
-                    }
-                }
-            }
-        }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Echo", style = MaterialTheme.typography.titleMedium, color = if (tier == Tier.LOW) Color(0xFFC62828) else MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.privilegeBar(permitted = true).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Echo", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
                     value = echoInput[tier] ?: "",
                     onValueChange = { noise.setEchoInput(tier, it) },
@@ -255,18 +306,27 @@ fun CommandsScreen(noise: NoiseViewModel, tier: Tier, modifier: Modifier = Modif
     }
 }
 
+/**
+ * Draws a 4 dp bar down the left edge of a card's content. The card clips it to
+ * its rounded shape.
+ */
+private fun Modifier.privilegeBar(permitted: Boolean): Modifier = fillMaxWidth().drawBehind {
+    drawRect(if (permitted) Color(0xFF0014A8) else Color(0xFFC62828), size = Size(4.dp.toPx(), size.height))
+}
+
 /** The Loop tab: start and stop the soak loop and watch its counters. */
 @Composable
 fun LoopScreen(loop: LoopViewModel, modifier: Modifier = Modifier) {
     val state by loop.state.collectAsState()
     val selected by loop.selected.collectAsState()
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        DeviceHeader(selected)
         Text(if (state.isRunning) "Loop (running)" else "Loop", style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { loop.start() }, enabled = !state.isRunning && selected != null, modifier = Modifier.testTag("loop-start")) { Text("Start") }
             OutlinedButton(onClick = { loop.stop() }, enabled = state.isRunning, modifier = Modifier.testTag("loop-stop")) { Text("Stop") }
         }
-        Text("The loop echoes each cycle, which requires the high-privilege pairing.", style = MaterialTheme.typography.bodySmall)
+        Text("Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.", style = MaterialTheme.typography.bodySmall)
         val started = state.startedMillis != null
         fun ms(value: Double?) = value?.let { "%.0f ms".format(it) } ?: "—"
         StatRow("Device", state.deviceName.ifEmpty { "—" }, "loop-device")

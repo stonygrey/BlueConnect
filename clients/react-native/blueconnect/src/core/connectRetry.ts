@@ -9,12 +9,10 @@ import { delay } from './timeout';
 export const retryDelayMs = 1_000;
 
 /**
- * The connect policy: attempts bounded by `connectTimeoutMs`, repeated after
- * a 1 s delay until `connectRetryTimeoutMs` runs out, and abandoned early
- * when the device has stopped advertising and `retryOnlyWhileAdvertising` is
- * set. Backends call it from `connect()` with their single-attempt connect
- * as `attempt`, which receives the time it may take; `isPresent` reports
- * whether the scanner has seen the device within the expiry window.
+ * The connect policy. Each attempt is bounded by `connectTimeoutMs`. Attempts
+ * repeat after 1 s until `connectRetryTimeoutMs` runs out, and stop early when
+ * `retryOnlyWhileAdvertising` is set and `isPresent` reports that the device
+ * has stopped advertising.
  */
 export async function runConnectRetry(
   options: BlueConnectOptions,

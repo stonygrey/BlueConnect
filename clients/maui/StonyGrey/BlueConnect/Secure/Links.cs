@@ -23,12 +23,11 @@ public interface ILink : IDisposable, IAsyncDisposable
 }
 
 /// <summary>
-/// Encrypted, mutually authenticated link (via Torann), then every message
-/// AEAD-sealed as a 0x02-type frame. An initiator holding a pinned peer key
-/// opens with Noise IK — two messages, and the peer's identity never
-/// travels; otherwise Noise XX runs and both statics are exchanged and
-/// proven in-band, with a configured pin enforced before any traffic flows.
-/// Any failure surfaces as <see cref="LinkSecurityException"/>.
+/// Encrypted, mutually authenticated link over Torann. An initiator with a
+/// pinned peer key opens with Noise IK. Otherwise Noise XX runs, and a
+/// configured pin is checked before any traffic. After the handshake every
+/// message is sealed as a 0x02 frame. Any failure is a <see
+/// cref="LinkSecurityException"/>.
 /// </summary>
 public class SecureLink : ILink
 {
@@ -40,10 +39,11 @@ public class SecureLink : ILink
     public static readonly byte[] Prologue = "BlueConnectLink/1"u8.ToArray();
 
     /// <summary>
-    /// Handshake messages 2 and 3 carry this single ignored byte instead of an
-    /// empty payload: Android's native AES-GCM rejects zero-length inputs.
+    /// The handshake payload, which is empty. It must be an empty array and
+    /// never a default span: .NET on Android aborts the process when AES-GCM
+    /// is given an empty input with a null pointer.
     /// </summary>
-    public static readonly byte[] HandshakePayload = [0x5A];
+    public static readonly byte[] HandshakePayload = [];
 
     /// <summary>Message 1 is the initiator ephemeral and an empty payload.</summary>
     public static int HandshakeMessage1Length => LinkProtocol.KeyLength;
@@ -52,7 +52,7 @@ public class SecureLink : ILink
     public static int HandshakeMessage2Length =>
         LinkProtocol.KeyLength + LinkProtocol.KeyLength + LinkProtocol.TagLength + HandshakePayload.Length + LinkProtocol.TagLength;
 
-    /// <summary>Message 3 with the dummy 0x5A payload: enc(s) + enc(<see cref="HandshakePayload"/>).</summary>
+    /// <summary>Message 3 with no endorsement: enc(s) + enc(<see cref="HandshakePayload"/>).</summary>
     public static int HandshakeMessage3Length =>
         LinkProtocol.KeyLength + LinkProtocol.TagLength + HandshakePayload.Length + LinkProtocol.TagLength;
 
@@ -92,10 +92,9 @@ public class SecureLink : ILink
     public bool IsEstablished => _transport != null;
 
     /// <summary>
-    /// Runs the Noise handshake — IK when this initiator holds a pinned peer
-    /// key, XX otherwise (with any configured pin enforced) — before any
-    /// traffic flows. The responder accepts either pattern, selected by the
-    /// first message's length, exactly like the firmware.
+    /// Runs the Noise handshake: IK when this initiator holds a pinned peer
+    /// key, XX otherwise. The responder accepts either and selects by the
+    /// length of the first message, as the firmware does.
     /// </summary>
     public async Task Establish(CancellationToken cancellationToken)
     {
@@ -115,11 +114,10 @@ public class SecureLink : ILink
         {
             if (_initiator && _security.PinnedPeerKey is not null)
             {
-                // IK: message 1 both proves this identity and shows we already
-                // hold the peer's key; the reply completes the session. A
-                // stale pin (the device was wiped or rotated) fails on the
-                // device and yields silence — the caller's timeout, plus the
-                // advertised pairing state, surface the reset.
+                // IK: message 1 proves this identity and shows we hold the
+                // peer's key, and the reply completes the session. A stale pin
+                // fails on the device, which sends nothing, so the caller times
+                // out.
                 handshake = LinkProtocol.PinnedProtocol.CreateHandshake(
                     initiator: true, Prologue, s: staticKeyPair, remoteStatic: _security.PinnedPeerKey);
 
@@ -136,7 +134,7 @@ public class SecureLink : ILink
             {
                 handshake = LinkProtocol.Protocol.CreateHandshake(initiator: true, Prologue, s: staticKeyPair);
 
-                var (length1, _, _) = Handshake(() => handshake.WriteMessage(default, message));
+                var (length1, _, _) = Handshake(() => handshake.WriteMessage(HandshakePayload, message));
                 await WriteTyped(FrameType.Handshake, message.AsMemory(0, length1), cancellationToken).ConfigureAwait(false);
 
                 var message2 = await ReadHandshakeFrame(cancellationToken).ConfigureAwait(false);
@@ -148,7 +146,7 @@ public class SecureLink : ILink
                 var xxPayload = InitiatorXxPayload(_security);
                 _logger.Here().LogInformation(
                     "XX message 3 payload is {Kind} ({Len} B).",
-                    xxPayload.Length == HandshakePayload.Length ? "dummy" : "endorsement",
+                    xxPayload.Length == HandshakePayload.Length ? "empty" : "endorsement",
                     xxPayload.Length);
                 var (length3, _, split) = Handshake(() => handshake.WriteMessage(xxPayload, message));
                 await WriteTyped(FrameType.Handshake, message.AsMemory(0, length3), cancellationToken).ConfigureAwait(false);
@@ -157,7 +155,7 @@ public class SecureLink : ILink
             else
             {
                 // The first message's length selects the pattern: 32 = XX,
-                // 97 = IK from a pinned initiator.
+                // 96 = IK from a pinned initiator.
                 var message1 = await ReadHandshakeFrame(cancellationToken).ConfigureAwait(false);
                 if (message1.Length == IkHandshakeMessage1Length)
                 {
@@ -242,9 +240,8 @@ public class SecureLink : ILink
     }
 
     /// <summary>
-    /// XX message 3 payload: the compact endorsement when one is installed,
-    /// otherwise the 0x5A dummy. IK always uses the dummy. Missing cert is not
-    /// a failure — an unprovisioned app still handshakes.
+    /// XX message 3 payload: the endorsement when one is installed, otherwise
+    /// empty. IK payloads are always empty.
     /// </summary>
     private static byte[] InitiatorXxPayload(LinkSecurity security)
     {

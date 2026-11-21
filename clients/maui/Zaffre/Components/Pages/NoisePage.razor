@@ -2,13 +2,9 @@
 
 @page "/noise"
 @inherits ReactiveComponentBase<LowPrivilegeCommandsViewModel>
-@inject NavigationManager Navigation
 
 <MudStack Spacing="4">
-    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" OnClick="@(() => Navigation.NavigateTo("/"))" />
-        <MudText Typo="Typo.h5">@ViewModel!.DeviceName</MudText>
-    </MudStack>
+    <DeviceHeader />
 
     <TestNav />
 

@@ -3,10 +3,10 @@
 
 import Foundation
 
-/// The inbound ATT value queue behind `BlePeripheral.read`: notifications are
-/// pushed from the platform callback thread, and one reader pops them in
-/// order. `pop` honors task cancellation, which the segment layer relies on
-/// to tell a caller's cancel from an incomplete-message timeout.
+/// The queue of inbound ATT values behind `BlePeripheral.read`. The platform
+/// callback pushes notifications and one reader pops them in order. `pop`
+/// honors task cancellation, which lets the segment layer tell a caller's
+/// cancel from a timeout.
 public final class ReceiveQueue: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [Data] = []

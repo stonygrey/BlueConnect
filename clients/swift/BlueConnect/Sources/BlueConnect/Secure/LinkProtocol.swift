@@ -39,14 +39,17 @@ public struct LinkIdentity: Sendable, Equatable {
 }
 
 /// What a session is opened with: this side's identity and, once paired, the
-/// device key it must present. No endorsement: this library does not carry
-/// client certificates.
+/// device key it must present. `endorsement` is an optional
+/// `ClientEndorsement` blob for `identity`, which a Noise XX handshake sends
+/// in message 3.
 public struct LinkSecurity: Sendable {
     public let identity: LinkIdentity
     public let pinnedPeerKey: Data?
+    public let endorsement: Data?
 
-    public init(identity: LinkIdentity, pinnedPeerKey: Data?) {
+    public init(identity: LinkIdentity, pinnedPeerKey: Data?, endorsement: Data? = nil) {
         self.identity = identity
         self.pinnedPeerKey = pinnedPeerKey
+        self.endorsement = endorsement
     }
 }

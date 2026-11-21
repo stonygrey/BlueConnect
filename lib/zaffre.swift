@@ -2,14 +2,10 @@
 # Copyright © 2026 Stony Grey LLC.
 # SPDX-License-Identifier: MIT
 #
-# Build and launch the local Mac Catalyst build of the Swift client. No
-# signing setting is passed: project.yml applies the team from
-# clients/swift/ZaffreSwift/Signing.local.xcconfig (gitignored, copied from
-# Signing.local.xcconfig.example) to every configuration, as the MAUI app
-# takes its team from Directory.Build.local.props. The Xcode project is
-# generated from project.yml when it is missing or older than project.yml.
-# The app must be launched with `open`, not from the bundle binary, so that
-# macOS attributes the Bluetooth and camera grants to the app.
+# Builds and starts the Mac Catalyst build of the Swift client. The signing team
+# comes from clients/swift/ZaffreSwift/Signing.local.xcconfig. The Xcode project
+# is generated when it is missing or older than project.yml. The app is started
+# with `open` so that macOS gives the Bluetooth and camera grants to the app.
 set -euo pipefail
 cd "$(dirname "$0")/../clients/swift/ZaffreSwift"
 

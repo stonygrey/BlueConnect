@@ -45,7 +45,7 @@ public class ClientEndorsementTests
     }
 
     [Fact]
-    public void DummyHandshakePayloadIsNotACert()
+    public void EmptyHandshakePayloadIsNotACert()
     {
         Assert.False(ClientEndorsement.IsCertBlob(SecureLink.HandshakePayload));
         Assert.False(ClientEndorsement.TryVerify(SecureLink.HandshakePayload, NonZeroKey(), NonZeroKey()));

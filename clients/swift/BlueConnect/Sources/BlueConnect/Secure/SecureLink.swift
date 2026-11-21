@@ -4,23 +4,24 @@
 import Foundation
 import Torann
 
-/// Encrypted, mutually authenticated link over a peripheral, as initiator.
-/// An initiator holding a pinned peer key opens with Noise IK; otherwise
-/// Noise XX runs and the pin, if any, is enforced at message 2. After the
-/// handshake every message is AEAD-sealed as a `0x02` frame. This is the
-/// initiator half only; the responder half is the firmware, and the tests
-/// use Torann's responder directly.
+/// Encrypted, mutually authenticated link over a peripheral, as initiator. With
+/// a pinned peer key it opens with Noise IK. Otherwise Noise XX runs and any
+/// pin is checked at message 2. After the handshake every message is sealed as
+/// a `0x02` frame. The responder is the firmware, and the tests use Torann's
+/// responder.
 public actor SecureLink {
     /// Bound into the handshake transcript. Framing is below this layer.
     public static let prologue = Data("BlueConnectLink/1".utf8)
-    /// Messages 2 and 3 carry this single ignored byte instead of an empty
-    /// payload: Android's native AES-GCM rejects zero-length inputs.
-    public static let handshakePayload = Data([0x5A])
+    /// The handshake payload, which is empty.
+    public static let handshakePayload = Data()
     public static let handshakeMessage1Length = LinkProtocol.keyLength
     public static let handshakeMessage2Length =
         LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + handshakePayload.count + LinkProtocol.tagLength
     public static let handshakeMessage3Length =
         LinkProtocol.keyLength + LinkProtocol.tagLength + handshakePayload.count + LinkProtocol.tagLength
+    /// Message 3 when its payload is an endorsement.
+    public static let handshakeMessage3EndorsedLength =
+        LinkProtocol.keyLength + LinkProtocol.tagLength + ClientEndorsement.blobLength + LinkProtocol.tagLength
     public static let ikHandshakeMessage1Length =
         LinkProtocol.keyLength + LinkProtocol.keyLength + LinkProtocol.tagLength + handshakePayload.count + LinkProtocol.tagLength
     public static let ikHandshakeMessage2Length = LinkProtocol.keyLength + handshakePayload.count + LinkProtocol.tagLength
@@ -55,10 +56,9 @@ public actor SecureLink {
         defer { handshake?.close() }
         let split: Transport?
         if let pin = security.pinnedPeerKey {
-            // IK: message 1 both proves this identity and shows we already
-            // hold the peer's key; the reply completes the session. A stale
-            // pin fails on the device and yields silence; the caller's
-            // timeout plus the advertised pairing state surface the reset.
+            // IK: message 1 proves this identity and shows we hold the peer's
+            // key, and the reply completes the session. A stale pin fails on
+            // the device, which sends nothing, so the caller times out.
             let state = try step {
                 try LinkProtocol.ik.createHandshake(
                     initiator: true, prologue: Self.prologue, localStatic: staticKeyPair, remoteStatic: pin)
@@ -83,7 +83,10 @@ public actor SecureLink {
             let read2 = try step { try state.readMessage(message2) }
             try Self.expectHandshakePayload(read2.payload)
             try verifyPeer(try state.remoteStaticPublicKey)
-            let message3 = try step { try state.writeMessage(payload: Self.handshakePayload) }
+            // The endorsement goes in XX message 3 only. An IK handshake
+            // has no message 3 and always sends the single byte.
+            let payload3 = security.endorsement.flatMap { ClientEndorsement.isBlob($0) ? $0 : nil } ?? Self.handshakePayload
+            let message3 = try step { try state.writeMessage(payload: payload3) }
             try await writeTyped(FrameType.handshake, message3.message)
             split = message3.transport
         }

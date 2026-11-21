@@ -14,10 +14,8 @@
 
 #include <zephyr/bluetooth/conn.h>
 
-/* The largest message either side reassembles. The value is arbitrary and
- * specific to this implementation; nothing on the wire carries it, so the
- * host's VerdigrisPeripheral.MaxFrame must equal it and the two should be
- * kept in sync.
+/* The largest message either side reassembles. Nothing on the wire carries it,
+ * so it must equal the host's VerdigrisPeripheral.MaxFrame.
  */
 #define SEG_MAX_MESSAGE 2304
 #define SEG_ATT_MAX 256

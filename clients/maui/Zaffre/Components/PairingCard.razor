@@ -4,16 +4,16 @@
 @using Zaffre.Services.Abstractions
 @inherits ReactiveComponentBase<TViewModel>
 
-@* One tier's Noise pairing as a collapsible panel: the title carries the
-   current state (amber when this side holds a pin but the device
-   advertises nothing pinned); the body offers the two ways to enable the
-   tier — Pair (ceremony) or Provision (QR payload) — or Unpair. *@
+@* One tier's Noise pairing with the selected device, as a collapsible
+   panel. The title carries the current state. The body offers the two ways
+   to enable the tier, Pair (ceremony) or Provision (QR payload), or Unpair. *@
 
-<MudExpansionPanel>
+@* An unpaired tier is shown open, because pairing it is the next thing to do. *@
+<MudExpansionPanel Expanded="@(!ViewModel!.IsPaired)">
     <TitleContent>
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
             <MudIcon Icon="@(ViewModel!.IsPaired ? Icons.Material.Filled.Phonelink : Icons.Material.Filled.PhonelinkOff)"
-                     Color="@(ViewModel!.IsPaired ? (ViewModel!.DeviceSecured ? Color.Success : Color.Warning) : Color.Default)"
+                     Color="@(ViewModel!.IsPaired ? Color.Success : Color.Default)"
                      Size="Size.Small" />
             <MudText Typo="Typo.subtitle2">
                 @ViewModel!.RoleTitle: @StateLabel
@@ -34,9 +34,8 @@
         }
         else
         {
-            @* The two ways in, kept well apart. Manual payload entry is
-               hidden — the QR scan is the path (the paste plumbing survives
-               in the view model). *@
+            @* The two ways to pair. Payload entry by hand is hidden, and the
+               view model still supports it. *@
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Medium" Class="vg-method-btn"
                            StartIcon="@Icons.Material.Filled.Link"
@@ -44,7 +43,9 @@
                     Pair
                 </MudButton>
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                    Confirm with @ViewModel!.ConfirmButton
+                    @(ViewModel!.DeviceName.Length > 0
+                        ? $"Pairs with {ViewModel!.DeviceName}. {ViewModel!.ConfirmButton} on the device confirms."
+                        : "Select a device on the Devices tab first.")
                 </MudText>
             </MudStack>
             <MudDivider Class="my-2" />
@@ -68,12 +69,25 @@
                 }
             </MudStack>
         }
-        <MudText Typo="Typo.caption" Class="mt-1 mud-text-secondary" Style="min-height: 1.2em;">@ViewModel!.PairResult</MudText>
+        @if (ViewModel!.PairPrompt.Length > 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Filled" Icon="@Icons.Material.Filled.TouchApp" Class="mt-3">
+                <MudText Typo="Typo.subtitle1">@ViewModel!.PairPrompt</MudText>
+            </MudAlert>
+        }
+        else if (ViewModel!.PairResult.Length > 0 && ViewModel!.PairResult != PrivilegedCommandsViewModel.WorkingText)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@ViewModel!.PairResult</MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Class="mt-1 mud-text-secondary" Style="min-height: 1.2em;">@ViewModel!.PairResult</MudText>
+        }
     </ChildContent>
 </MudExpansionPanel>
 
 @code {
-    private string StateLabel => !ViewModel!.IsPaired ? "Unsecured" : ViewModel!.CredentialOrigin switch
+    private string StateLabel => !ViewModel!.IsPaired ? "Not paired" : ViewModel!.CredentialOrigin switch
     {
         CredentialOrigin.Provisioned => "Provisioned",
         CredentialOrigin.Enrolled => "Enrolled",

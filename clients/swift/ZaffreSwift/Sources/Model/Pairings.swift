@@ -33,7 +33,7 @@ enum Tier: String, CaseIterable, Identifiable, Sendable {
 
 /// The source of a pin: the button ceremony, a USB-provisioned QR, or
 /// enrollment.
-enum CredentialOrigin: String, Sendable {
+enum CredentialOrigin: String, Sendable, Codable {
     case paired
     case provisioned
     case enrolled
@@ -47,88 +47,222 @@ enum CredentialOrigin: String, Sendable {
     }
 }
 
-struct TierCredential: Sendable {
-    var identity: LinkIdentity
-    var deviceKey: Data?
-    var deviceName: String?
-    var origin: CredentialOrigin?
-
-    var isPaired: Bool { deviceKey != nil }
+/// One tier's pairing with a device, as stored.
+struct TierPairing: Codable, Sendable, Equatable {
+    var origin: CredentialOrigin
+    /// A private key that is this app's identity with this one device. It is
+    /// set only for a provisioned credential, where the QR carried the key.
+    /// Nil means the app's own identity for the tier.
+    var identity: Data?
 }
 
-/// Identity and pin storage per tier, base64 in the platform store. A missing
-/// identity is generated on first use.
+/// A paired device, as stored.
+struct PairedDevice: Codable, Sendable, Equatable, Identifiable {
+    /// The scanner's id for the device (`AdvertisingIdentity.deviceId`).
+    let id: String
+    /// The device's public key. It is the pin for both tiers.
+    var key: Data
+    /// The name the device advertised when it was paired.
+    var name: String?
+    var low: TierPairing?
+    var high: TierPairing?
+
+    var displayName: String { name ?? BlueConnectConstants.anonymousDeviceName }
+
+    subscript(tier: Tier) -> TierPairing? {
+        get { tier == .low ? low : high }
+        set {
+            if tier == .low {
+                low = newValue
+            } else {
+                high = newValue
+            }
+        }
+    }
+}
+
+/// The app's pairings. The app can be paired with any number of devices, in
+/// either tier or both. Its own identity for a tier is shared by all devices.
+///
+/// The pairings are one JSON document in the platform store. After every change
+/// `Pairings` gives the scanner the token key of each pairing. The keys are not
+/// stored.
+///
+/// An endorsement of the app's own identity is optional. It is stored under
+/// `zaffre.link.cert.<tier>`, and at start it is read from `noise-<tier>.cert`
+/// in Application Support, as 97 bytes or as hexadecimal text.
 @MainActor
 @Observable
 final class Pairings {
     private static let logger = Logger(subsystem: "com.stonygrey.zaffre.swift", category: "credentials")
+    private static let devicesKey = "zaffre.pairings"
+    private static let selectedKey = "zaffre.selected"
     private let store: any CredentialStore
-    private(set) var credentials: [Tier: TierCredential] = [:]
+    private let scanner: any BleScanner
+    private var identities: [Tier: LinkIdentity] = [:]
+    private(set) var devices: [PairedDevice] = []
 
-    init(store: any CredentialStore) {
+    init(store: any CredentialStore, scanner: any BleScanner) {
         self.store = store
+        self.scanner = scanner
         for tier in Tier.allCases {
             let identity = loadOrGenerateIdentity(tier)
-            let deviceKey = store.data(forKey: "zaffre.pair.device.key.\(tier.rawValue)")
-            let deviceName = store.data(forKey: "zaffre.pair.device.name.\(tier.rawValue)").flatMap { String(data: $0, encoding: .utf8) }
-            let origin = store.data(forKey: "zaffre.pair.origin.\(tier.rawValue)")
-                .flatMap { String(data: $0, encoding: .utf8) }
-                .flatMap(CredentialOrigin.init(rawValue:))
-            credentials[tier] = TierCredential(identity: identity, deviceKey: deviceKey, deviceName: deviceName, origin: deviceKey == nil ? nil : origin ?? .paired)
-            Self.logger.info("ZAFFRE-NOISE-PUB: \(tier.logName, privacy: .public) \(IoLog.hex(identity.publicKey), privacy: .public) cert=none.")
+            identities[tier] = identity
+            importEndorsementFile(tier)
+            let cert = endorsement(tier).map { "\($0.count)B" } ?? "none"
+            Self.logger.info("ZAFFRE-NOISE-PUB: \(tier.logName, privacy: .public) \(IoLog.hex(identity.publicKey), privacy: .public) cert=\(cert, privacy: .public).")
+            // Pairings were once stored per tier, one device for the whole
+            // app. Those records are deleted and not carried over.
+            store.set(nil, forKey: "zaffre.pair.device.key.\(tier.rawValue)")
+            store.set(nil, forKey: "zaffre.pair.device.name.\(tier.rawValue)")
+            store.set(nil, forKey: "zaffre.pair.origin.\(tier.rawValue)")
         }
+        if let stored = store.data(forKey: Self.devicesKey) {
+            do {
+                devices = try JSONDecoder().decode([PairedDevice].self, from: stored)
+            } catch {
+                Self.logger.warning("The stored pairings could not be read and are ignored.")
+            }
+        }
+        publishIdentityKeys()
     }
 
-    func credential(_ tier: Tier) -> TierCredential {
-        credentials[tier]!
+    /// The id of the last selected paired device, kept between runs.
+    var selectedId: String? {
+        get { store.data(forKey: Self.selectedKey).flatMap { String(data: $0, encoding: .utf8) } }
+        set { store.set(newValue.map { Data($0.utf8) }, forKey: Self.selectedKey) }
     }
 
-    /// The security for a normal session: IK against the pin when paired.
-    func security(for tier: Tier) -> LinkSecurity {
-        let credential = credential(tier)
-        return LinkSecurity(identity: credential.identity, pinnedPeerKey: credential.deviceKey)
+    func device(_ id: String?) -> PairedDevice? {
+        devices.first { $0.id == id }
+    }
+
+    func pairing(_ deviceId: String?, _ tier: Tier) -> TierPairing? {
+        device(deviceId)?[tier]
+    }
+
+    /// The public key of the app's own identity for the tier.
+    func publicKey(_ tier: Tier) -> Data {
+        identities[tier]!.publicKey
+    }
+
+    /// The security for a normal session: IK against the pin when the app is
+    /// paired with the device in the tier, and XX otherwise.
+    func security(for deviceId: String?, tier: Tier) -> LinkSecurity {
+        guard let device = self.device(deviceId), let pairing = device[tier] else {
+            return pairingSecurity(for: tier)
+        }
+        // An endorsement names the app's own key, so it is not sent with a
+        // provisioned identity.
+        return LinkSecurity(
+            identity: identity(pairing, tier), pinnedPeerKey: device.key,
+            endorsement: pairing.identity == nil ? endorsement(tier) : nil)
     }
 
     /// The security for the pairing ceremony: XX, any device key accepted.
     func pairingSecurity(for tier: Tier) -> LinkSecurity {
-        LinkSecurity(identity: credential(tier).identity, pinnedPeerKey: nil)
+        LinkSecurity(identity: identities[tier]!, pinnedPeerKey: nil, endorsement: endorsement(tier))
     }
 
-    /// Pins the device key for the tier: after the button ceremony (`paired`)
-    /// or after `Enroll` (`enrolled`).
-    func record(tier: Tier, deviceKey: Data, deviceName: String?, origin: CredentialOrigin = .paired) {
-        store.set(deviceKey, forKey: "zaffre.pair.device.key.\(tier.rawValue)")
-        store.set(deviceName.map { Data($0.utf8) }, forKey: "zaffre.pair.device.name.\(tier.rawValue)")
-        store.set(Data(origin.rawValue.utf8), forKey: "zaffre.pair.origin.\(tier.rawValue)")
-        credentials[tier]?.deviceKey = deviceKey
-        credentials[tier]?.deviceName = deviceName
-        credentials[tier]?.origin = origin
-        Self.logger.info("\(origin.label, privacy: .public) (\(tier.logName, privacy: .public)) with '\(deviceName ?? "", privacy: .public)' (\(IoLog.hex(deviceKey), privacy: .public)).")
+    /// The stored endorsement of the app's own identity for the tier.
+    func endorsement(_ tier: Tier) -> Data? {
+        store.data(forKey: Self.certKey(tier)).flatMap { ClientEndorsement.isBlob($0, for: identities[tier]!.publicKey) ? $0 : nil }
     }
 
-    /// Installs a USB-provisioned credential: the identity from the QR
-    /// replaces the tier's own, and the device key is pinned. No BLE traffic.
-    func storeProvisioned(tier: Tier, identity: LinkIdentity, deviceKey: Data, deviceName: String?) {
-        store.set(identity.privateKey, forKey: "zaffre.link.identity.\(tier.rawValue)")
-        credentials[tier]?.identity = identity
-        record(tier: tier, deviceKey: deviceKey, deviceName: deviceName, origin: .provisioned)
+    /// Stores an endorsement of the app's own identity for the tier. Returns
+    /// false, and stores nothing, when `blob` is not an endorsement of that
+    /// identity's public key.
+    @discardableResult
+    func installEndorsement(_ blob: Data, tier: Tier) -> Bool {
+        guard ClientEndorsement.isBlob(blob, for: identities[tier]!.publicKey) else { return false }
+        store.set(blob, forKey: Self.certKey(tier))
+        Self.logger.info("Installed endorsement for \(tier.logName, privacy: .public) (\(blob.count) B).")
+        return true
     }
 
-    /// Deletes the pin. A provisioned tier also gets a fresh identity, because
-    /// the one from the QR stays locked into the device's slot until USB
-    /// possession clears it.
-    func clear(tier: Tier) {
-        let wasProvisioned = credentials[tier]?.origin == .provisioned
-        store.set(nil, forKey: "zaffre.pair.device.key.\(tier.rawValue)")
-        store.set(nil, forKey: "zaffre.pair.device.name.\(tier.rawValue)")
-        store.set(nil, forKey: "zaffre.pair.origin.\(tier.rawValue)")
-        credentials[tier]?.deviceKey = nil
-        credentials[tier]?.deviceName = nil
-        credentials[tier]?.origin = nil
-        if wasProvisioned {
-            store.set(nil, forKey: "zaffre.link.identity.\(tier.rawValue)")
-            credentials[tier]?.identity = loadOrGenerateIdentity(tier)
+    /// Pins the device key for the tier: after the button ceremony (`paired`),
+    /// after `Enroll` (`enrolled`), or from a QR (`provisioned`, with the QR's
+    /// private key). A nil `deviceName` keeps the name the app has. Returns the
+    /// device id.
+    @discardableResult
+    func record(
+        tier: Tier, deviceKey: Data, deviceName: String?, origin: CredentialOrigin = .paired, identity: Data? = nil
+    ) -> String {
+        let id = AdvertisingIdentity.deviceId(deviceKey)
+        var device = self.device(id) ?? PairedDevice(id: id, key: deviceKey)
+        device.key = deviceKey
+        device.name = deviceName ?? device.name
+        device[tier] = TierPairing(origin: origin, identity: identity)
+        devices.removeAll { $0.id == id }
+        devices.append(device)
+        save()
+        Self.logger.info("\(origin.label, privacy: .public) (\(tier.logName, privacy: .public)) with '\(device.displayName, privacy: .public)' (\(id, privacy: .public)).")
+        return id
+    }
+
+    /// Deletes the app's pairing with the device in the tier, and the
+    /// device's record when no tier is left. A provisioned identity is
+    /// deleted with its pairing, and scanning the QR again restores it.
+    func clear(deviceId: String, tier: Tier) {
+        guard var device = self.device(deviceId) else { return }
+        device[tier] = nil
+        devices.removeAll { $0.id == deviceId }
+        if device.low != nil || device.high != nil {
+            devices.append(device)
         }
+        save()
+    }
+
+    private static func certKey(_ tier: Tier) -> String {
+        "zaffre.link.cert.\(tier.rawValue)"
+    }
+
+    private func importEndorsementFile(_ tier: Tier) {
+        let file = URL.applicationSupportDirectory.appending(path: "noise-\(tier.rawValue).cert")
+        guard var blob = try? Data(contentsOf: file) else { return }
+        if blob.count != ClientEndorsement.blobLength, let text = String(data: blob, encoding: .utf8) {
+            blob = Self.bytes(hex: text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? blob
+        }
+        if !installEndorsement(blob, tier: tier) {
+            Self.logger.warning("Ignoring \(file.path, privacy: .public): not an endorsement of this identity.")
+        }
+    }
+
+    private static func bytes(hex: String) -> Data? {
+        guard hex.count % 2 == 0 else { return nil }
+        var data = Data()
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            guard let byte = UInt8(hex[index..<next], radix: 16) else { return nil }
+            data.append(byte)
+            index = next
+        }
+        return data
+    }
+
+    private func identity(_ pairing: TierPairing, _ tier: Tier) -> LinkIdentity {
+        pairing.identity.flatMap { try? LinkIdentity(privateKey: $0) } ?? identities[tier]!
+    }
+
+    private func save() {
+        // Encoding an array of strings and byte strings does not fail.
+        store.set(try! JSONEncoder().encode(devices), forKey: Self.devicesKey)
+        publishIdentityKeys()
+    }
+
+    /// Gives the scanner one token key for each device and tier.
+    private func publishIdentityKeys() {
+        var keys: [IdentityKey] = []
+        for device in devices {
+            for tier in Tier.allCases {
+                guard let pairing = device[tier] else { continue }
+                if let key = AdvertisingIdentity.deriveKey(identity: identity(pairing, tier), peerPublicKey: device.key) {
+                    keys.append(IdentityKey(deviceId: device.id, slot: tier == .low ? 0 : 1, key: key))
+                }
+            }
+        }
+        scanner.identityKeys = keys
     }
 
     private func loadOrGenerateIdentity(_ tier: Tier) -> LinkIdentity {

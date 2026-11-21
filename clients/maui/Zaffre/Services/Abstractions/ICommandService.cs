@@ -7,11 +7,9 @@ using StonyGrey.Shared.Services.Abstractions;
 namespace Zaffre.Services.Abstractions;
 
 /// <summary>
-/// One-shot Verdigris commands against a scanned device, each issued under a
-/// pairing role's credentials: connect, invoke, disconnect. The device
-/// enforces the role's privilege tier — a low-privilege session attempting a
-/// high-privilege command gets STATUS_PERMISSION_DENIED. Calls are serialized
-/// (the board is single-central).
+/// One-shot Verdigris commands against a scanned device, each under one pairing
+/// role: connect, run, disconnect. The device enforces the role's tier. Calls
+/// are serialized, because the board accepts one central.
 /// </summary>
 public interface ICommandService : IService
 {

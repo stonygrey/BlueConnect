@@ -1,13 +1,15 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import type { Advertisement, BleScanner } from '@stonygrey/blueconnect';
-
-import type { DeviceSelection } from '../data/deviceSelection';
+import { BlueConnectConstants, type Advertisement, type BleScanner } from '@stonygrey/blueconnect';
+import type { SelectedDevice } from '../data/selectedDevice';
 import { describe } from '../domain/toasts';
 import { Observable } from '../state/observable';
 
-/** The scan list, sampled from the scanner every 500 ms. */
+/**
+ * The device list, sampled from the scanner every 500 ms. Devices that
+ * advertise a serial number come first, by name, and the rest follow by id.
+ */
 export class ScanModel extends Observable {
   devices: Advertisement[] = [];
   scanFailure: string | null = null;
@@ -15,7 +17,7 @@ export class ScanModel extends Observable {
 
   constructor(
     private readonly scanner: BleScanner,
-    private readonly selection: DeviceSelection
+    private readonly selected: SelectedDevice
   ) {
     super();
   }
@@ -29,8 +31,14 @@ export class ScanModel extends Observable {
       return;
     }
     this.sampling ??= setInterval(() => {
-      this.devices = [...this.scanner.peripherals].sort((a, b) => b.rssi.valueDbm - a.rssi.valueDbm);
-      this.selection.refresh(this.devices);
+      const anonymous = BlueConnectConstants.anonymousDeviceName;
+      this.devices = [...this.scanner.peripherals].sort((a, b) => {
+        const aNamed = a.localName !== anonymous;
+        const bNamed = b.localName !== anonymous;
+        if (aNamed !== bNamed) return aNamed ? -1 : 1;
+        const byName = aNamed ? a.localName.localeCompare(b.localName) : 0;
+        return byName !== 0 ? byName : a.id.localeCompare(b.id);
+      });
       this.notify();
     }, 500);
   }
@@ -43,6 +51,11 @@ export class ScanModel extends Observable {
   }
 
   select(device: Advertisement): void {
-    this.selection.select(device);
+    this.selected.select(device.id, device.localName);
+  }
+
+  /** True when the device with `id` is in the scan list. */
+  isAdvertising(id: string | null): boolean {
+    return this.devices.some((d) => d.id === id);
   }
 }

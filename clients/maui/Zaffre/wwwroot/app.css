@@ -46,7 +46,7 @@ html {
     }
 }
 
-/* Pairing is a ceremony, not a Verdigris command — light wash, no command-blue rail. */
+/* Pairing is a ceremony, so its cards have no command-blue rail. */
 .mud-card.pairing-card {
     background-color: #eef2ff;
 }

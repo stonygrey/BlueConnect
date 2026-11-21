@@ -2,4 +2,4 @@
 # Launch the local Mac Catalyst build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-open clients/maui/Zaffre/bin/Debug/net10.0-maccatalyst/maccatalyst-arm64/Zaffre.app
+open clients/maui/Zaffre/bin/Debug/net11.0-maccatalyst/maccatalyst-arm64/Zaffre.app
