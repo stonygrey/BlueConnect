@@ -32,7 +32,7 @@ public abstract class ReactiveComponentBase<TViewModel> : ComponentBase, IAsyncD
 
     [Inject] public ILoggerFactory LoggerFactory { get; set; } = null!;
 
-    /// <summary>Categorized by the concrete component type (e.g. "TestPage").</summary>
+    /// <summary>Categorized by the concrete component type (e.g. "ToolsPage").</summary>
     protected ILogger Logger => _logger ??= LoggerFactory.CreateLogger(GetType());
 
     /// <summary>Cancelled when the user navigates away from this component.</summary>

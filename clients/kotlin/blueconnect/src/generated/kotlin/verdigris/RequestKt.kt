@@ -333,6 +333,30 @@ public object RequestKt {
     public fun hasEnroll(): kotlin.Boolean {
       return _builder.hasEnroll()
     }
+
+    /**
+     * `.verdigris.McuMgrRequest mcumgr = 14;`
+     */
+    public var mcumgr: verdigris.Verdigris.McuMgrRequest
+      @kotlin.jvm.JvmName("getMcumgr")
+        get() = _builder.mcumgr
+      @kotlin.jvm.JvmName("setMcumgr")
+        set(value) {
+        _builder.mcumgr = value
+      }
+    /**
+     * `.verdigris.McuMgrRequest mcumgr = 14;`
+     */
+    public fun clearMcumgr() {
+      _builder.clearMcumgr()
+    }
+    /**
+     * `.verdigris.McuMgrRequest mcumgr = 14;`
+     * @return Whether the mcumgr field is set.
+     */
+    public fun hasMcumgr(): kotlin.Boolean {
+      return _builder.hasMcumgr()
+    }
     public val opCase: verdigris.Verdigris.Request.OpCase
     @kotlin.jvm.JvmName("getOpCase")
       get() = _builder.opCase
@@ -380,4 +404,7 @@ public val verdigris.Verdigris.RequestOrBuilder.setLedOrNull: verdigris.Verdigri
 
 public val verdigris.Verdigris.RequestOrBuilder.enrollOrNull: verdigris.Verdigris.EnrollRequest?
   get() = if (hasEnroll()) getEnroll() else null
+
+public val verdigris.Verdigris.RequestOrBuilder.mcumgrOrNull: verdigris.Verdigris.McuMgrRequest?
+  get() = if (hasMcumgr()) getMcumgr() else null
 

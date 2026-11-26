@@ -1,0 +1,21 @@
+{
+  "name": "@stonygrey/blueconnect-dfu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Firmware update for Verdigris devices: Nordic's MCUmgr libraries on Android and iOS, with their frames carried by a Noise session held in JavaScript.",
+  "license": "MIT",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "expo": "57.0.27",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "typescript": "6.0.3"
+  },
+  "peerDependencies": {
+    "expo": "*"
+  }
+}

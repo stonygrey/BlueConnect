@@ -54,6 +54,11 @@ final class SelectedDevice {
     /// Returns the selected device's latest advertisement, to connect to.
     /// Throws when nothing is selected, or when the device is not
     /// advertising.
+    ///
+    /// A paired device is found by its id, which the scanner works out from
+    /// its tokens. An unpaired device that was selected by a name with a
+    /// serial number is also found by that name, because its id is its
+    /// address, and the address changes when pairing mode starts or ends.
     func find() async throws -> Advertisement {
         guard let id else {
             throw BlueConnectError.invalidOperation("No device is selected. Select one on the Devices tab.")
@@ -61,8 +66,14 @@ final class SelectedDevice {
         if let seen = scanner.current(id), Date().timeIntervalSince(seen.timestamp) <= Self.seenWithin {
             return seen
         }
+        if let named = findByName() {
+            return named
+        }
         if await scanner.seenSince(id, Date(), timeout: Self.findTimeout), let seen = scanner.current(id) {
             return seen
+        }
+        if let named = findByName() {
+            return named
         }
         if let paired {
             throw BlueConnectError.transport(
@@ -74,5 +85,19 @@ final class SelectedDevice {
         let name = advertisedName
         self.id = nil
         throw BlueConnectError.transport("\(name) is no longer advertising. Select a device on the Devices tab.")
+    }
+
+    /// The newest advertisement that carries the selected name, for an
+    /// unpaired selection whose name has a serial number. The selection moves
+    /// to its id.
+    private func findByName() -> Advertisement? {
+        guard paired == nil, advertisedName != BlueConnectConstants.anonymousDeviceName else { return nil }
+        let found = scanner.peripherals
+            .filter { $0.localName == advertisedName && Date().timeIntervalSince($0.timestamp) <= Self.seenWithin }
+            .max { $0.timestamp < $1.timestamp }
+        if let found {
+            id = found.id
+        }
+        return found
     }
 }

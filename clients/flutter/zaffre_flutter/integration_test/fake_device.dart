@@ -54,7 +54,13 @@ final class LoopbackPipe implements BlePeripheral {
   Future<Uint8List?> read({Duration? timeout}) => _inbound.pop(timeout: timeout);
 
   @override
-  Future<void> write(Uint8List bytes) async => _peer._inbound.push(bytes);
+  Future<void> write(Uint8List bytes) async {
+    // A peripheral sends the bytes of one write as ATT values of [mtu] bytes.
+    final size = mtu < 1 ? 1 : mtu;
+    for (var offset = 0; offset < bytes.length; offset += size) {
+      _peer._inbound.push(bytes.sublist(offset, offset + size < bytes.length ? offset + size : bytes.length));
+    }
+  }
 
   @override
   Future<void> close() async => _inbound.close(BleTransportException('closed'));

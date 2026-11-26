@@ -3,21 +3,18 @@
 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
-import type { Advertisement } from '@stonygrey/blueconnect';
+import { AdvertisingIdentity, type Advertisement } from '@stonygrey/blueconnect';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { pairedAs } from '../data/pairingRepository';
 import { useApp } from '../state/container';
 import { useObservable } from '../state/observable';
-import { Chip } from './DeviceHeader';
 import { usePalette } from './theme';
 import { Body, Caption, Card, Title } from './widgets';
 
 /**
  * The Devices tab: the devices that are advertising, each with its name, id,
- * the tiers the app is paired in, a padlock for an advertised pairing, and
- * RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
+ * the tiers in which the device has this app's key pinned, and RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
  * Tapping a row selects the device and calls `onSelect`, which opens the Noise
  * tab.
  */
@@ -51,8 +48,19 @@ export function ScanScreen({ onSelect }: { onSelect: (device: Advertisement) => 
           keyExtractor={(device) => device.id}
           contentContainerStyle={styles.list}
           renderItem={({ item }) => {
-            const paired = app.pairings.device(item.id);
-            const mark = paired ? pairedAs(paired) : null;
+            // A tier is marked when the device's advertised token for that
+            // slot (0 for low, 1 for high) verifies under this app's token
+            // key. Only a device that has this app's key pinned in the slot
+            // can produce the token. The pairing stored in the app is not
+            // consulted, so a slot that was cleared or taken by another
+            // client is not marked.
+            const verifies = (slot: number) =>
+              app.scanner.identityKeys.some(
+                (key) => key.deviceId === item.id && key.slot === slot && AdvertisingIdentity.matches(key, item.identityTokens),
+              );
+            const low = verifies(0);
+            const high = verifies(1);
+            const mark = low && high ? 'paired: low + high' : low ? 'paired: low' : high ? 'paired: high' : null;
             return (
             <Pressable
               accessibilityRole="button"
@@ -68,8 +76,8 @@ export function ScanScreen({ onSelect }: { onSelect: (device: Advertisement) => 
                   <Body>{item.localName}</Body>
                   <Caption>{item.id}</Caption>
                 </View>
-                {mark ? <Chip text={mark} color={palette.success} /> : null}
-                <Ionicons name={item.isSecured ? 'lock-closed' : 'lock-open'} size={18} color={item.isSecured ? palette.success : palette.muted} />
+                {high ? <Ionicons name="arrow-up" size={18} color={palette.success} /> : null}
+                {low ? <Ionicons name="arrow-down" size={18} color={palette.success} /> : null}
                 {item.isConnectable ? null : <Caption color={palette.warning}> not connectable</Caption>}
                 <Text style={[styles.rssi, { color: palette.text }]}>{item.rssi.valueDbm} dBm</Text>
                 {item.id === app.selected.id ? <Ionicons name="checkmark" size={18} color={palette.primary} /> : null}

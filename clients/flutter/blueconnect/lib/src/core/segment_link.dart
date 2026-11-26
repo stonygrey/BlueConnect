@@ -49,24 +49,28 @@ final class SegmentLink {
       var seq = _random.nextInt(SegmentHeader.seqModulus);
       var offset = 0;
       var first = true;
+      // The segments are joined and written in one call. Each segment but
+      // the last is one ATT value long, so the peripheral sends the bytes as
+      // these segments, and acknowledges the last one.
+      final segments = BytesBuilder(copy: false);
+      do {
+        final n = min(cap, message.length - offset);
+        var flags = 0;
+        if (first) flags |= SegmentHeader.start;
+        if (offset + n == message.length) flags |= SegmentHeader.end;
+        final segment = Uint8List(1 + n);
+        segment[0] = SegmentHeader.pack(seq, flags);
+        segment.setRange(1, 1 + n, message, offset);
+        IoLog.info(IoLog.segment('write', seq, flags, segment));
+        segments.add(segment);
+        offset += n;
+        first = false;
+        seq = (seq + 1) % SegmentHeader.seqModulus;
+      } while (offset < message.length);
       try {
-        do {
-          final n = min(cap, message.length - offset);
-          final last = offset + n == message.length;
-          var flags = 0;
-          if (first) flags |= SegmentHeader.start;
-          if (last) flags |= SegmentHeader.end;
-          final segment = Uint8List(1 + n);
-          segment[0] = SegmentHeader.pack(seq, flags);
-          segment.setRange(1, 1 + n, message, offset);
-          IoLog.info(IoLog.segment('write', seq, flags, segment));
-          await _peripheral.write(segment);
-          offset += n;
-          first = false;
-          seq = (seq + 1) % SegmentHeader.seqModulus;
-        } while (offset < message.length);
+        await _peripheral.write(segments.takeBytes());
       } catch (_) {
-        await _sendAbort((seq + 1) % SegmentHeader.seqModulus).timeout(abortWriteTimeout, onTimeout: () {}).catchError((_) {});
+        await _sendAbort(seq).timeout(abortWriteTimeout, onTimeout: () {}).catchError((_) {});
         rethrow;
       }
     });

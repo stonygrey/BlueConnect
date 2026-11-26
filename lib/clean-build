@@ -6,7 +6,7 @@
 # folder inside it), then restores the .NET packages. What is deleted:
 #
 #   .NET      every 'bin' and 'obj' folder
-#   firmware  firmware/*/build, and the proto copies CMake configure_file
+#   firmware  firmware/*/build, firmware/*/build-update, and the proto copies CMake configure_file
 #             drops into each app (firmware/*/src/verdigris.proto{,.options})
 #   Swift     under clients/swift: SwiftPM '.build' and '.swiftpm' folders,
 #             the 'build' folder the xcodebuild commands use as derived data,
@@ -17,6 +17,7 @@
 #             the .flutter-plugins-dependencies file of each package
 #   React Native  under clients/react-native: '.expo' folders, the 'ios'
 #             and 'android' folders `expo prebuild` generates for the app,
+#             the Gradle 'android/build' folder of each module package,
 #             and the hardware UI test's xcodegen output and build folder;
 #             node_modules is kept, because it is the installed package
 #             set, as ~/.nuget is for .NET, not build output
@@ -108,12 +109,14 @@ done
 # Generated files that are not inside a build folder.
 for path in \
     "$REPO"/firmware/*/build \
+    "$REPO"/firmware/*/build-update \
     "$REPO"/firmware/*/src/verdigris.proto \
     "$REPO"/firmware/*/src/verdigris.options \
     "$REPO"/clients/swift/ZaffreSwift/Info.plist \
     "$REPO"/clients/flutter/*/.flutter-plugins-dependencies \
     "$REPO"/clients/react-native/zaffre_rn/ios \
     "$REPO"/clients/react-native/zaffre_rn/android \
+    "$REPO"/clients/react-native/*/android/build \
     "$REPO"/clients/react-native/zaffre_rn/uitests/ZaffreReactUITests.xcodeproj \
     "$REPO"/clients/react-native/zaffre_rn/uitests/build; do
   inside "$path" && remove "$path"

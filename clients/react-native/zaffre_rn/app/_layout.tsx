@@ -24,7 +24,7 @@ function openRestored(device: PairedDevice | null): void {
 }
 
 /**
- * The five tabs: Devices, Noise, High, Low, and Loop. Every tab opens with no
+ * The five tabs: Devices, Noise, High, Low, and Tools. Every tab opens with no
  * device selected, and its buttons are disabled until one is. Toasts overlay
  * every tab.
  */
@@ -42,7 +42,7 @@ export default function RootLayout() {
           <Tabs.Screen name="noise" options={{ title: 'Noise', tabBarButtonTestID: 'tab-noise', tabBarIcon: icon('lock-closed') }} />
           <Tabs.Screen name="high" options={{ title: 'High', tabBarButtonTestID: 'tab-high', tabBarIcon: icon('arrow-up') }} />
           <Tabs.Screen name="low" options={{ title: 'Low', tabBarButtonTestID: 'tab-low', tabBarIcon: icon('arrow-down') }} />
-          <Tabs.Screen name="loop" options={{ title: 'Loop', tabBarButtonTestID: 'tab-loop', tabBarIcon: icon('repeat') }} />
+          <Tabs.Screen name="tools" options={{ title: 'Tools', tabBarButtonTestID: 'tab-tools', tabBarIcon: icon('construct') }} />
         </Tabs>
         <ToastHost />
       </View>

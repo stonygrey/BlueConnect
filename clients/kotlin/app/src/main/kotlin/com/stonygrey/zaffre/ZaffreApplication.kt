@@ -14,6 +14,7 @@ import com.stonygrey.zaffre.data.SelectedDevice
 import com.stonygrey.zaffre.data.EncryptedCredentialStore
 import com.stonygrey.zaffre.data.PairingRepository
 import com.stonygrey.zaffre.domain.CommandRunner
+import com.stonygrey.zaffre.domain.FirmwareUpdater
 import com.stonygrey.zaffre.domain.SoakLoop
 import com.stonygrey.zaffre.domain.Toasts
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,7 @@ class AppContainer(context: Context) {
     val toasts = Toasts()
     val commands = CommandRunner(scanner, options, pairings, selection, toasts)
     val loop = SoakLoop(scanner, options, pairings, selection, scope)
+    val updater = FirmwareUpdater(scanner, options, pairings, selection, commands, scope)
 }
 
 val Context.container: AppContainer

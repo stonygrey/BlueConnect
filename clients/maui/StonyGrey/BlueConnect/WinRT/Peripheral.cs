@@ -107,14 +107,14 @@ public class Peripheral : PeripheralBase
         DisposeNative();
     }
 
-    protected override async Task WriteChunk(byte[] chunk, CancellationToken cancellationToken)
+    protected override async Task WriteChunk(byte[] chunk, bool acknowledged, CancellationToken cancellationToken)
     {
         if (_rx is null)
         {
             throw new InvalidOperationException("Peripheral is not connected.");
         }
 
-        var status = await _rx.WriteValueAsync(chunk.AsBuffer(), GattWriteOption.WriteWithResponse)
+        var status = await _rx.WriteValueAsync(chunk.AsBuffer(), acknowledged ? GattWriteOption.WriteWithResponse : GattWriteOption.WriteWithoutResponse)
             .AsTask(cancellationToken)
             .ConfigureAwait(false);
         if (status != GattCommunicationStatus.Success)

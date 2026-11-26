@@ -4,6 +4,7 @@
   "description": "The React Native client of the Verdigris device: the BlueConnect TypeScript package and the Zaffre app, as one npm workspace.",
   "workspaces": [
     "blueconnect",
+    "blueconnect-dfu",
     "zaffre_rn"
   ],
   "overrides": {

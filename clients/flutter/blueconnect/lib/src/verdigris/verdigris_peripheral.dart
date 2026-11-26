@@ -57,6 +57,15 @@ final class VerdigrisPeripheral {
   /// window.
   static const pairTimeout = Duration(seconds: 40);
 
+  /// The longest MCUmgr frame the device accepts or returns (`DFU_FRAME_MAX`
+  /// in dfu.h).
+  static const maxMcuMgrFrame = 2048;
+
+  /// Longer than the 30 s the firmware waits for MCUmgr's reply
+  /// (`DFU_REPLY_SECONDS` in dfu.c), so that the app is still waiting when the
+  /// device reports that MCUmgr did not reply.
+  static const mcuMgrTimeout = Duration(seconds: 40);
+
   final BlePeripheral peripheral;
   final SecureLink _link;
   final Duration _commandTimeout;
@@ -113,6 +122,16 @@ final class VerdigrisPeripheral {
 
   Future<void> enroll(Uint8List clientPublicKey) async {
     await _invoke(Request()..enroll = (EnrollRequest()..clientPublicKey = clientPublicKey), Response_Result.ack);
+  }
+
+  /// Sends one MCUmgr frame (an SMP header and its CBOR body) and returns the
+  /// frame MCUmgr on the device replies with. Needs a high privilege session.
+  Future<Uint8List> mcuMgr(Uint8List frame) async {
+    if (frame.length > maxMcuMgrFrame) {
+      throw ArgumentError('An MCUmgr frame is at most $maxMcuMgrFrame bytes.');
+    }
+    final response = await _invoke(Request()..mcumgr = (McuMgrRequest()..frame = frame), Response_Result.mcumgr, timeout: mcuMgrTimeout);
+    return Uint8List.fromList(response.mcumgr.frame);
   }
 
   /// Closes the link and the peripheral, disconnecting first if connected.

@@ -50,11 +50,13 @@ export class ScriptedPipe implements BlePeripheral {
   }
 
   async write(bytes: Uint8Array): Promise<void> {
-    if (this.failAt === this.written.length) {
-      this.failAt = null;
-      throw new BleTransportError('scripted write failure');
+    for (const value of attValues(bytes, this.mtu)) {
+      if (this.failAt === this.written.length) {
+        this.failAt = null;
+        throw new BleTransportError('scripted write failure');
+      }
+      this.written.push(value);
     }
-    this.written.push(bytes);
   }
 
   onStateChange(_listener: (state: ConnectionState) => void): () => void {
@@ -92,7 +94,7 @@ export class LoopbackPipe implements BlePeripheral {
   }
 
   async write(bytes: Uint8Array): Promise<void> {
-    this.peer.inbound.push(bytes);
+    for (const value of attValues(bytes, this.mtu)) this.peer.inbound.push(value);
   }
 
   onStateChange(_listener: (state: ConnectionState) => void): () => void {
@@ -102,4 +104,14 @@ export class LoopbackPipe implements BlePeripheral {
   async close(): Promise<void> {
     this.inbound.close(new BleTransportError('closed'));
   }
+}
+
+/** The ATT values a peripheral sends the bytes of one write as: each `mtu` bytes long, and the last one shorter. */
+export function attValues(bytes: Uint8Array, mtu: number): Uint8Array[] {
+  const size = Math.max(1, mtu);
+  const values: Uint8Array[] = [];
+  for (let offset = 0; offset < bytes.length; offset += size) {
+    values.push(bytes.slice(offset, Math.min(offset + size, bytes.length)));
+  }
+  return values;
 }

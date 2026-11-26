@@ -37,5 +37,12 @@ public interface IPeripheral : IObservable<PeripheralState>, IDisposable, IAsync
 
     Task<byte[]> Read(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Sends the bytes as ATT values of <see cref="MTU"/> bytes, the last one
+    /// shorter when the bytes do not divide evenly, in order. The call
+    /// completes when the device has acknowledged the last value. The values
+    /// before it are sent without acknowledgement, so several go in one
+    /// connection event.
+    /// </summary>
     Task Write(IEnumerable<byte> bytes, CancellationToken cancellationToken = default);
 }

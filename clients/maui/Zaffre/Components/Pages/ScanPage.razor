@@ -37,21 +37,17 @@
                         </MudText>
                     </MudStack>
                     <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                        @if (device.PairedAs is { } pairedAs)
+                        @* An arrow means the device advertises a token that
+                           proves it has this app's key pinned in that slot. *@
+                        @if (device.PairedHigh)
                         {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Success">@pairedAs</MudChip>
+                            <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Color="Color.Success"
+                                     title="paired: high" aria-label="paired: high" />
                         }
-                        @* The padlock means a client key is pinned on the
-                           device, this app's or another's. *@
-                        @if (device.Advertisement.IsSecured)
+                        @if (device.PairedLow)
                         {
-                            <MudIcon Icon="@Icons.Material.Filled.Lock" Size="Size.Small" Color="Color.Success"
-                                     title="Paired. Only the pinned client is accepted" />
-                        }
-                        else
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.LockOpen" Size="Size.Small" Color="Color.Default"
-                                     title="Not paired. Any client can open an encrypted session" />
+                            <MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Color="Color.Success"
+                                     title="paired: low" aria-label="paired: low" />
                         }
                         @if (!device.Advertisement.IsConnectable)
                         {

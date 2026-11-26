@@ -10,6 +10,7 @@ import 'data/credential_store.dart';
 import 'data/selected_device.dart';
 import 'data/pairing_repository.dart';
 import 'domain/command_runner.dart';
+import 'domain/firmware_update.dart';
 import 'domain/soak_loop.dart';
 import 'domain/toasts.dart';
 import 'ui/app.dart';
@@ -31,6 +32,7 @@ Widget buildApp() {
   final toasts = Toasts();
   final commands = CommandRunner(scanner, options, pairings, selected, toasts);
   final loop = SoakLoop(scanner, options, pairings, selected);
+  final update = FirmwareUpdate(scanner, options, pairings, selected, commands);
   final scan = ScanViewModel(scanner, selected)..start();
   // The pairings load asynchronously. Once they are loaded, the last
   // selected paired device is selected again and its command tab is opened.
@@ -42,6 +44,7 @@ Widget buildApp() {
       ChangeNotifierProvider<SelectedDevice>.value(value: selected),
       ChangeNotifierProvider<CommandRunner>.value(value: commands),
       ChangeNotifierProvider<SoakLoop>.value(value: loop),
+      ChangeNotifierProvider<FirmwareUpdate>.value(value: update),
       ChangeNotifierProvider<ScanViewModel>.value(value: scan),
       ChangeNotifierProvider(create: (_) => NoiseViewModel(selected, pairings, commands, loop, toasts)),
       ChangeNotifierProvider(create: (_) => LoopViewModel(selected, loop)),

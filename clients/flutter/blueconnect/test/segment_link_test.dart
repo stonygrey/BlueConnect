@@ -101,8 +101,9 @@ void main() {
     expect(SegmentHeader.has(pipe.written[0][0], SegmentHeader.start), isTrue);
     expect(SegmentHeader.has(pipe.written[1][0], SegmentHeader.abort), isTrue);
     final startSeq = SegmentHeader.seq(pipe.written[0][0]);
-    // The failed segment used startSeq+1; the abort occupies the next slot.
-    expect(SegmentHeader.seq(pipe.written[1][0]), (startSeq + 2) % SegmentHeader.seqModulus);
+    // 40 bytes at this MTU are three segments. The abort takes the sequence
+    // number after the last of them.
+    expect(SegmentHeader.seq(pipe.written[1][0]), (startSeq + 3) % SegmentHeader.seqModulus);
   });
 
   test('read of an empty pdu is malformed', () async {

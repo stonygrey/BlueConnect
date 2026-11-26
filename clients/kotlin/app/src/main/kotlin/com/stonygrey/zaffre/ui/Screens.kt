@@ -38,9 +38,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,7 +64,7 @@ import com.stonygrey.zaffre.data.TierPairing
  * the content below it does not move.
  */
 @Composable
-private fun DeviceHeader(selected: com.stonygrey.zaffre.data.Selection?) {
+internal fun DeviceHeader(selected: com.stonygrey.zaffre.data.Selection?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(selected?.name ?: " ", Modifier.testTag("selected-name"), style = MaterialTheme.typography.headlineSmall)
         if (selected != null) {
@@ -85,15 +85,13 @@ private fun Chip(text: String, color: Color, tag: String) {
 
 /**
  * The Devices tab: the devices that are advertising, each with its name, id,
- * the tiers the app is paired in, a padlock for an advertised pairing, and
- * RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
+ * the tiers in which the device has this app's key pinned, and RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
  * Tapping a row selects the device and opens the Noise tab.
  */
 @Composable
 fun ScanScreen(scan: ScanViewModel, modifier: Modifier = Modifier) {
     val devices by scan.devices.collectAsState()
     val selected by scan.selected.collectAsState()
-    val paired by scan.paired.collectAsState()
     val failure by scan.scanFailure.collectAsState()
     val context = LocalContext.current
     val build = remember(context) { buildLabel(context) }
@@ -114,7 +112,7 @@ fun ScanScreen(scan: ScanViewModel, modifier: Modifier = Modifier) {
             } else {
                 LazyColumn {
                     items(devices, key = { it.id }) { device ->
-                        DeviceRow(device, paired.firstOrNull { it.id == device.id }?.pairedAs, device.id == selected?.id) { scan.select(device) }
+                        DeviceRow(device, scan.verifies(device, Tier.LOW), scan.verifies(device, Tier.HIGH), device.id == selected?.id) { scan.select(device) }
                     }
                 }
             }
@@ -129,19 +127,15 @@ fun ScanScreen(scan: ScanViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DeviceRow(device: Advertisement, pairedAs: String?, isSelected: Boolean, onClick: () -> Unit) {
+private fun DeviceRow(device: Advertisement, pairedLow: Boolean, pairedHigh: Boolean, isSelected: Boolean, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("device-row").clickable(onClick = onClick)) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(device.localName, Modifier.testTag("device-name"), style = MaterialTheme.typography.titleMedium)
                 Text(device.id, style = MaterialTheme.typography.bodySmall)
             }
-            if (pairedAs != null) Chip(pairedAs, Color(0xFF2E7D32), "device-paired")
-            Icon(
-                if (device.isSecured) Icons.Filled.Lock else Icons.Outlined.Lock,
-                contentDescription = if (device.isSecured) "Paired. Only the pinned client is accepted" else "Not paired. Any client can open an encrypted session",
-                tint = if (device.isSecured) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (pairedHigh) Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "paired: high", tint = Color(0xFF2E7D32))
+            if (pairedLow) Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "paired: low", tint = Color(0xFF2E7D32))
             if (!device.isConnectable) Text("not connectable", style = MaterialTheme.typography.labelSmall, color = Color(0xFFEF6C00))
             Text("${device.rssi.valueDbm} dBm", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium)
             if (isSelected) Icon(Icons.Filled.Check, contentDescription = "selected", Modifier.padding(start = 4.dp))
@@ -314,29 +308,34 @@ private fun Modifier.privilegeBar(permitted: Boolean): Modifier = fillMaxWidth()
     drawRect(if (permitted) Color(0xFF0014A8) else Color(0xFFC62828), size = Size(4.dp.toPx(), size.height))
 }
 
-/** The Loop tab: start and stop the soak loop and watch its counters. */
+/** The Tools tab: the firmware update card, and below it the soak loop with its counters. */
 @Composable
-fun LoopScreen(loop: LoopViewModel, modifier: Modifier = Modifier) {
+fun ToolsScreen(loop: LoopViewModel, update: UpdateViewModel, modifier: Modifier = Modifier) {
     val state by loop.state.collectAsState()
     val selected by loop.selected.collectAsState()
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DeviceHeader(selected)
-        Text(if (state.isRunning) "Loop (running)" else "Loop", style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { loop.start() }, enabled = !state.isRunning && selected != null, modifier = Modifier.testTag("loop-start")) { Text("Start") }
-            OutlinedButton(onClick = { loop.stop() }, enabled = state.isRunning, modifier = Modifier.testTag("loop-stop")) { Text("Stop") }
+        UpdateCard(update)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (state.isRunning) "Connection soak test (running)" else "Connection soak test", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { loop.start() }, enabled = !state.isRunning && selected != null, modifier = Modifier.testTag("loop-start")) { Text("Start") }
+                    OutlinedButton(onClick = { loop.stop() }, enabled = state.isRunning, modifier = Modifier.testTag("loop-stop")) { Text("Stop") }
+                }
+                Text("Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.", style = MaterialTheme.typography.bodySmall)
+                val started = state.startedMillis != null
+                fun ms(value: Double?) = value?.let { "%.0f ms".format(it) } ?: "—"
+                StatRow("Device", state.deviceName.ifEmpty { "—" }, "loop-device")
+                StatRow("Tests", if (started) state.tests.toString() else "—", "loop-tests")
+                StatRow("Connection failures", if (started) state.connectionFailures.toString() else "—", "loop-connection-failures")
+                StatRow("Command failures", if (started) state.commandFailures.toString() else "—", "loop-command-failures")
+                StatRow("Min connect", ms(state.minConnectMs), "loop-min")
+                StatRow("Average connect", ms(state.avgConnectMs), "loop-avg")
+                StatRow("Max connect", ms(state.maxConnectMs), "loop-max")
+                StatRow("Elapsed", if (started) "%02d:%02d:%02d".format(state.elapsedSeconds / 3600, state.elapsedSeconds % 3600 / 60, state.elapsedSeconds % 60) else "—", "loop-elapsed")
+            }
         }
-        Text("Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.", style = MaterialTheme.typography.bodySmall)
-        val started = state.startedMillis != null
-        fun ms(value: Double?) = value?.let { "%.0f ms".format(it) } ?: "—"
-        StatRow("Device", state.deviceName.ifEmpty { "—" }, "loop-device")
-        StatRow("Tests", if (started) state.tests.toString() else "—", "loop-tests")
-        StatRow("Connection failures", if (started) state.connectionFailures.toString() else "—", "loop-connection-failures")
-        StatRow("Command failures", if (started) state.commandFailures.toString() else "—", "loop-command-failures")
-        StatRow("Min connect", ms(state.minConnectMs), "loop-min")
-        StatRow("Average connect", ms(state.avgConnectMs), "loop-avg")
-        StatRow("Max connect", ms(state.maxConnectMs), "loop-max")
-        StatRow("Elapsed", if (started) "%02d:%02d:%02d".format(state.elapsedSeconds / 3600, state.elapsedSeconds % 3600 / 60, state.elapsedSeconds % 60) else "—", "loop-elapsed")
     }
 }
 

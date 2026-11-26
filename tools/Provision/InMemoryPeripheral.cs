@@ -49,7 +49,11 @@ internal sealed class InMemoryPeripheral : IPeripheral
 
     public Task Write(IEnumerable<byte> bytes, CancellationToken cancellationToken = default)
     {
-        _peer!._inbound.Add(bytes.ToArray(), cancellationToken);
+        foreach (var value in AttValues.Split(bytes.ToArray(), MTU))
+        {
+            _peer!._inbound.Add(value, cancellationToken);
+        }
+
         return Task.CompletedTask;
     }
 

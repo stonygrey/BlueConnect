@@ -12,7 +12,7 @@ import os
 /// at once and the late delegate callback finds no continuation to resume.
 public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeripheralDelegate, @unchecked Sendable {
     private enum Slot: Hashable {
-        case connect, disconnect, services, characteristics, write
+        case connect, disconnect, services, characteristics, write, ready
     }
 
     /// The advertisement this peripheral was created from.
@@ -166,7 +166,23 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
         while offset < bytes.endIndex {
             let end = min(offset + mtu, bytes.endIndex)
             let chunk = bytes.subdata(in: offset..<end)
-            try await wait(.write) { cb.writeValue(chunk, for: rx, type: .withResponse) }
+            // Only the last value of a call is acknowledged. The device
+            // confirms it after it has taken the values before it, so the
+            // call is paced as a whole and not one value at a time.
+            if end == bytes.endIndex {
+                try await wait(.write) { cb.writeValue(chunk, for: rx, type: .withResponse) }
+            } else {
+                // CoreBluetooth discards a write without response when its
+                // queue is full. `canSendWriteWithoutResponse` is false then,
+                // and `peripheralIsReady(toSendWriteWithoutResponse:)` is
+                // called when there is room again.
+                try await wait(.ready) {
+                    if cb.canSendWriteWithoutResponse {
+                        resume(.ready, nil)
+                    }
+                }
+                cb.writeValue(chunk, for: rx, type: .withoutResponse)
+            }
             offset = end
         }
     }
@@ -226,7 +242,7 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
         }
         // Unexpected drop: fail whatever is in flight.
         let failure = BlueConnectError.transport("Peripheral disconnected: \(error?.localizedDescription ?? "no error")")
-        for slot in [Slot.connect, .services, .characteristics, .write] {
+        for slot in [Slot.connect, .services, .characteristics, .write, .ready] {
             resume(slot, failure)
         }
         if isConnected {
@@ -245,6 +261,10 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
 
     public func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: (any Error)?) {
         resume(.write, error.map { BlueConnectError.transport($0.localizedDescription) })
+    }
+
+    public func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        resume(.ready, nil)
     }
 
     public func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: (any Error)?) {

@@ -39,7 +39,7 @@ data class LoopState(
 )
 
 /**
- * The Loop tab: connect, echo, and disconnect, repeatedly, against the selected
+ * The soak loop of the Tools tab: connect, echo, and disconnect, repeatedly, against the selected
  * device. It uses the high-tier pairing, or the low-tier one when there is no
  * high. Each cycle looks the device up again, so the loop continues across
  * address changes.

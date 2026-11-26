@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["BlueConnectDfuModule"]
+  },
+  "android": {
+    "modules": ["com.stonygrey.blueconnect.dfu.BlueConnectDfuModule"]
+  }
+}

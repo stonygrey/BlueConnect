@@ -87,6 +87,23 @@ export class CommandRunner extends Observable {
     }
   }
 
+  /**
+   * Runs `body` with the runner marked busy, for work that opens its own
+   * sessions. A failure becomes an error toast.
+   */
+  async exclusive(body: () => Promise<void>): Promise<void> {
+    if (this.busy) return;
+    this.setBusy(true);
+    try {
+      await body();
+    } catch (e) {
+      console.log(`Failed against '${this.selected.name ?? ''}': ${describe(e)}`);
+      this.toasts.error(describe(e));
+    } finally {
+      this.setBusy(false);
+    }
+  }
+
   async readLed(tier: Tier): Promise<void> {
     const on = await this.run(tier, (v) => v.getLed());
     if (on !== null) {

@@ -108,6 +108,26 @@ class CommandRunner(
         }
     }
 
+    /**
+     * Runs [body] with the command gate held, for work that opens its own
+     * sessions. A failure becomes an error toast.
+     */
+    suspend fun exclusive(body: suspend () -> Unit) {
+        if (!gate.tryLock()) return
+        _isBusy.value = true
+        try {
+            body()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed against '${selection.state.value?.name ?: ""}'.", e)
+            toasts.error(describe(e))
+        } finally {
+            _isBusy.value = false
+            gate.unlock()
+        }
+    }
+
     suspend fun readLed(tier: Tier) {
         run(tier) { it.getLed() }?.let { on -> _ledOn.update { it + (tier to on) } }
     }

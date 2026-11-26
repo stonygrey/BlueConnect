@@ -182,7 +182,11 @@ public sealed class SimulatedPeripheral : IPeripheral
             throw new BleTransportException("Simulated command failure.");
         }
 
-        _endpoint.FeedFromCentral(payload);
+        foreach (var value in AttValues.Split(payload, MTU))
+        {
+            _endpoint.FeedFromCentral(value);
+        }
+
         Touch();
         Publish(ConnectionState.Connected);
     }
@@ -531,8 +535,12 @@ public sealed class SimulatedPeripheral : IPeripheral
 
         public Task Write(IEnumerable<byte> bytes, CancellationToken cancellationToken = default)
         {
-            owner._state.Received.Enqueue(bytes as byte[] ?? bytes.ToArray());
-            owner._packetSignal.Release();
+            foreach (var value in AttValues.Split(bytes as byte[] ?? bytes.ToArray(), MTU))
+            {
+                owner._state.Received.Enqueue(value);
+                owner._packetSignal.Release();
+            }
+
             return Task.CompletedTask;
         }
 

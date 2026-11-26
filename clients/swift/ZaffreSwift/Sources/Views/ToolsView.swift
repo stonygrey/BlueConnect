@@ -3,8 +3,9 @@
 
 import SwiftUI
 
-/// The Loop tab: start and stop the soak loop and watch its counters.
-struct LoopView: View {
+/// The Tools tab: the firmware update section, and below it the soak loop with
+/// its counters.
+struct ToolsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -12,8 +13,9 @@ struct LoopView: View {
         List {
             Section {
                 DeviceHeader()
-                Text(loop.isRunning ? "Loop (running)" : "Loop")
-                    .font(.title3)
+            }
+            UpdateSection()
+            Section(loop.isRunning ? "Connection soak test (running)" : "Connection soak test") {
                 HStack {
                     Button("Start") {
                         Task { await loop.start() }

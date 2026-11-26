@@ -51,25 +51,30 @@ export class SegmentLink {
       let seq = Math.floor(Math.random() * SegmentHeader.seqModulus);
       let offset = 0;
       let first = true;
+      // The segments are joined and written in one call. Each segment but
+      // the last is one ATT value long, so the peripheral sends the bytes as
+      // these segments, and acknowledges the last one.
+      const segments = new Uint8Array(message.length + Math.ceil(message.length / Math.max(1, cap)) + 1);
+      let length = 0;
+      do {
+        const n = Math.min(cap, message.length - offset);
+        let flags = 0;
+        if (first) flags |= SegmentHeader.start;
+        if (offset + n === message.length) flags |= SegmentHeader.end;
+        const segment = segments.subarray(length, length + 1 + n);
+        segment[0] = SegmentHeader.pack(seq, flags);
+        segment.set(message.subarray(offset, offset + n), 1);
+        IoLog.info(IoLog.segment('write', seq, flags, segment));
+        length += 1 + n;
+        offset += n;
+        first = false;
+        seq = (seq + 1) % SegmentHeader.seqModulus;
+      } while (offset < message.length);
       try {
-        do {
-          const n = Math.min(cap, message.length - offset);
-          const last = offset + n === message.length;
-          let flags = 0;
-          if (first) flags |= SegmentHeader.start;
-          if (last) flags |= SegmentHeader.end;
-          const segment = new Uint8Array(1 + n);
-          segment[0] = SegmentHeader.pack(seq, flags);
-          segment.set(message.subarray(offset, offset + n), 1);
-          IoLog.info(IoLog.segment('write', seq, flags, segment));
-          await this.peripheral.write(segment);
-          offset += n;
-          first = false;
-          seq = (seq + 1) % SegmentHeader.seqModulus;
-        } while (offset < message.length);
+        await this.peripheral.write(segments.subarray(0, length));
       } catch (e) {
         try {
-          await withTimeout(this.sendAbort((seq + 1) % SegmentHeader.seqModulus), SegmentLink.abortWriteTimeoutMs);
+          await withTimeout(this.sendAbort(seq), SegmentLink.abortWriteTimeoutMs);
         } catch {
           // Best effort; the write already failed.
         }

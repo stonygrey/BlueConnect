@@ -17,7 +17,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file verdigris.proto.
  */
 export const file_verdigris: GenFile = /*@__PURE__*/
-  fileDesc("Cg92ZXJkaWdyaXMucHJvdG8SCXZlcmRpZ3JpcyIeCgtFY2hvUmVxdWVzdBIPCgdwYXlsb2FkGAEgASgMIh8KDEVjaG9SZXNwb25zZRIPCgdwYXlsb2FkGAEgASgMIhwKC1NxcnRSZXF1ZXN0Eg0KBXZhbHVlGAEgASgBIh0KDFNxcnRSZXNwb25zZRINCgV2YWx1ZRgBIAEoASIXCgpGaWJSZXF1ZXN0EgkKAW4YASABKA0iHAoLRmliUmVzcG9uc2USDQoFdmFsdWUYASABKAQiEAoOR2V0VGltZVJlcXVlc3QiJQoOU2V0VGltZVJlcXVlc3QSEwoLdW5peF9taWxsaXMYASABKAMiIwoMVGltZVJlc3BvbnNlEhMKC3VuaXhfbWlsbGlzGAEgASgDIi8KFlNldFNlcmlhbE51bWJlclJlcXVlc3QSFQoNc2VyaWFsX251bWJlchgBIAEoDSIYChZHZXRTZXJpYWxOdW1iZXJSZXF1ZXN0IhwKDE5hbWVSZXNwb25zZRIMCgRuYW1lGAEgASgJIg8KDUdldExlZFJlcXVlc3QiGwoNU2V0TGVkUmVxdWVzdBIKCgJvbhgBIAEoCCIZCgtMZWRSZXNwb25zZRIKCgJvbhgBIAEoCCI2CgtQYWlyUmVxdWVzdBInCglwcml2aWxlZ2UYASABKA4yFC52ZXJkaWdyaXMuUHJpdmlsZWdlIg8KDVVucGFpclJlcXVlc3QiDQoLQWNrUmVzcG9uc2UiKgoNRW5yb2xsUmVxdWVzdBIZChFjbGllbnRfcHVibGljX2tleRgBIAEoDCLJBAoHUmVxdWVzdBIKCgJpZBgBIAEoDRImCgRlY2hvGAIgASgLMhYudmVyZGlncmlzLkVjaG9SZXF1ZXN0SAASJgoEc3FydBgDIAEoCzIWLnZlcmRpZ3Jpcy5TcXJ0UmVxdWVzdEgAEiQKA2ZpYhgEIAEoCzIVLnZlcmRpZ3Jpcy5GaWJSZXF1ZXN0SAASLQoIZ2V0X3RpbWUYBSABKAsyGS52ZXJkaWdyaXMuR2V0VGltZVJlcXVlc3RIABItCghzZXRfdGltZRgGIAEoCzIZLnZlcmRpZ3Jpcy5TZXRUaW1lUmVxdWVzdEgAEj4KEXNldF9zZXJpYWxfbnVtYmVyGAcgASgLMiEudmVyZGlncmlzLlNldFNlcmlhbE51bWJlclJlcXVlc3RIABImCgRwYWlyGAggASgLMhYudmVyZGlncmlzLlBhaXJSZXF1ZXN0SAASKgoGdW5wYWlyGAkgASgLMhgudmVyZGlncmlzLlVucGFpclJlcXVlc3RIABI+ChFnZXRfc2VyaWFsX251bWJlchgKIAEoCzIhLnZlcmRpZ3Jpcy5HZXRTZXJpYWxOdW1iZXJSZXF1ZXN0SAASKwoHZ2V0X2xlZBgLIAEoCzIYLnZlcmRpZ3Jpcy5HZXRMZWRSZXF1ZXN0SAASKwoHc2V0X2xlZBgMIAEoCzIYLnZlcmRpZ3Jpcy5TZXRMZWRSZXF1ZXN0SAASKgoGZW5yb2xsGA0gASgLMhgudmVyZGlncmlzLkVucm9sbFJlcXVlc3RIAEIECgJvcCLsAgoIUmVzcG9uc2USCgoCaWQYASABKA0SIQoGc3RhdHVzGAIgASgOMhEudmVyZGlncmlzLlN0YXR1cxIOCgZkZXRhaWwYAyABKAkSJwoEZWNobxgEIAEoCzIXLnZlcmRpZ3Jpcy5FY2hvUmVzcG9uc2VIABInCgRzcXJ0GAUgASgLMhcudmVyZGlncmlzLlNxcnRSZXNwb25zZUgAEiUKA2ZpYhgGIAEoCzIWLnZlcmRpZ3Jpcy5GaWJSZXNwb25zZUgAEicKBHRpbWUYByABKAsyFy52ZXJkaWdyaXMuVGltZVJlc3BvbnNlSAASJwoEbmFtZRgIIAEoCzIXLnZlcmRpZ3Jpcy5OYW1lUmVzcG9uc2VIABIlCgNhY2sYCSABKAsyFi52ZXJkaWdyaXMuQWNrUmVzcG9uc2VIABIlCgNsZWQYCiABKAsyFi52ZXJkaWdyaXMuTGVkUmVzcG9uc2VIAEIICgZyZXN1bHQqxAEKBlN0YXR1cxINCglTVEFUVVNfT0sQABIVChFTVEFUVVNfVU5LTk9XTl9PUBABEhsKF1NUQVRVU19JTlZBTElEX0FSR1VNRU5UEAISFwoTU1RBVFVTX09VVF9PRl9SQU5HRRADEhMKD1NUQVRVU19JTlRFUk5BTBAEEg8KC1NUQVRVU19CVVNZEAUSGgoWU1RBVFVTX1VOQVVUSEVOVElDQVRFRBAGEhwKGFNUQVRVU19QRVJNSVNTSU9OX0RFTklFRBAHKjIKCVByaXZpbGVnZRIRCg1QUklWSUxFR0VfTE9XEAASEgoOUFJJVklMRUdFX0hJR0gQAUIrqgIoU3RvbnlHcmV5LkJsdWVDb25uZWN0LlZlcmRpZ3Jpcy5Qcm90b2NvbGIGcHJvdG8z");
+  fileDesc("Cg92ZXJkaWdyaXMucHJvdG8SCXZlcmRpZ3JpcyIeCgtFY2hvUmVxdWVzdBIPCgdwYXlsb2FkGAEgASgMIh8KDEVjaG9SZXNwb25zZRIPCgdwYXlsb2FkGAEgASgMIhwKC1NxcnRSZXF1ZXN0Eg0KBXZhbHVlGAEgASgBIh0KDFNxcnRSZXNwb25zZRINCgV2YWx1ZRgBIAEoASIXCgpGaWJSZXF1ZXN0EgkKAW4YASABKA0iHAoLRmliUmVzcG9uc2USDQoFdmFsdWUYASABKAQiEAoOR2V0VGltZVJlcXVlc3QiJQoOU2V0VGltZVJlcXVlc3QSEwoLdW5peF9taWxsaXMYASABKAMiIwoMVGltZVJlc3BvbnNlEhMKC3VuaXhfbWlsbGlzGAEgASgDIi8KFlNldFNlcmlhbE51bWJlclJlcXVlc3QSFQoNc2VyaWFsX251bWJlchgBIAEoDSIYChZHZXRTZXJpYWxOdW1iZXJSZXF1ZXN0IhwKDE5hbWVSZXNwb25zZRIMCgRuYW1lGAEgASgJIg8KDUdldExlZFJlcXVlc3QiGwoNU2V0TGVkUmVxdWVzdBIKCgJvbhgBIAEoCCIZCgtMZWRSZXNwb25zZRIKCgJvbhgBIAEoCCI2CgtQYWlyUmVxdWVzdBInCglwcml2aWxlZ2UYASABKA4yFC52ZXJkaWdyaXMuUHJpdmlsZWdlIg8KDVVucGFpclJlcXVlc3QiDQoLQWNrUmVzcG9uc2UiKgoNRW5yb2xsUmVxdWVzdBIZChFjbGllbnRfcHVibGljX2tleRgBIAEoDCIeCg1NY3VNZ3JSZXF1ZXN0Eg0KBWZyYW1lGAEgASgMIh8KDk1jdU1nclJlc3BvbnNlEg0KBWZyYW1lGAEgASgMIvUECgdSZXF1ZXN0EgoKAmlkGAEgASgNEiYKBGVjaG8YAiABKAsyFi52ZXJkaWdyaXMuRWNob1JlcXVlc3RIABImCgRzcXJ0GAMgASgLMhYudmVyZGlncmlzLlNxcnRSZXF1ZXN0SAASJAoDZmliGAQgASgLMhUudmVyZGlncmlzLkZpYlJlcXVlc3RIABItCghnZXRfdGltZRgFIAEoCzIZLnZlcmRpZ3Jpcy5HZXRUaW1lUmVxdWVzdEgAEi0KCHNldF90aW1lGAYgASgLMhkudmVyZGlncmlzLlNldFRpbWVSZXF1ZXN0SAASPgoRc2V0X3NlcmlhbF9udW1iZXIYByABKAsyIS52ZXJkaWdyaXMuU2V0U2VyaWFsTnVtYmVyUmVxdWVzdEgAEiYKBHBhaXIYCCABKAsyFi52ZXJkaWdyaXMuUGFpclJlcXVlc3RIABIqCgZ1bnBhaXIYCSABKAsyGC52ZXJkaWdyaXMuVW5wYWlyUmVxdWVzdEgAEj4KEWdldF9zZXJpYWxfbnVtYmVyGAogASgLMiEudmVyZGlncmlzLkdldFNlcmlhbE51bWJlclJlcXVlc3RIABIrCgdnZXRfbGVkGAsgASgLMhgudmVyZGlncmlzLkdldExlZFJlcXVlc3RIABIrCgdzZXRfbGVkGAwgASgLMhgudmVyZGlncmlzLlNldExlZFJlcXVlc3RIABIqCgZlbnJvbGwYDSABKAsyGC52ZXJkaWdyaXMuRW5yb2xsUmVxdWVzdEgAEioKBm1jdW1nchgOIAEoCzIYLnZlcmRpZ3Jpcy5NY3VNZ3JSZXF1ZXN0SABCBAoCb3AimQMKCFJlc3BvbnNlEgoKAmlkGAEgASgNEiEKBnN0YXR1cxgCIAEoDjIRLnZlcmRpZ3Jpcy5TdGF0dXMSDgoGZGV0YWlsGAMgASgJEicKBGVjaG8YBCABKAsyFy52ZXJkaWdyaXMuRWNob1Jlc3BvbnNlSAASJwoEc3FydBgFIAEoCzIXLnZlcmRpZ3Jpcy5TcXJ0UmVzcG9uc2VIABIlCgNmaWIYBiABKAsyFi52ZXJkaWdyaXMuRmliUmVzcG9uc2VIABInCgR0aW1lGAcgASgLMhcudmVyZGlncmlzLlRpbWVSZXNwb25zZUgAEicKBG5hbWUYCCABKAsyFy52ZXJkaWdyaXMuTmFtZVJlc3BvbnNlSAASJQoDYWNrGAkgASgLMhYudmVyZGlncmlzLkFja1Jlc3BvbnNlSAASJQoDbGVkGAogASgLMhYudmVyZGlncmlzLkxlZFJlc3BvbnNlSAASKwoGbWN1bWdyGAsgASgLMhkudmVyZGlncmlzLk1jdU1nclJlc3BvbnNlSABCCAoGcmVzdWx0KsQBCgZTdGF0dXMSDQoJU1RBVFVTX09LEAASFQoRU1RBVFVTX1VOS05PV05fT1AQARIbChdTVEFUVVNfSU5WQUxJRF9BUkdVTUVOVBACEhcKE1NUQVRVU19PVVRfT0ZfUkFOR0UQAxITCg9TVEFUVVNfSU5URVJOQUwQBBIPCgtTVEFUVVNfQlVTWRAFEhoKFlNUQVRVU19VTkFVVEhFTlRJQ0FURUQQBhIcChhTVEFUVVNfUEVSTUlTU0lPTl9ERU5JRUQQByoyCglQcml2aWxlZ2USEQoNUFJJVklMRUdFX0xPVxAAEhIKDlBSSVZJTEVHRV9ISUdIEAFCK6oCKFN0b255R3JleS5CbHVlQ29ubmVjdC5WZXJkaWdyaXMuUHJvdG9jb2xiBnByb3RvMw");
 
 /**
  * @generated from message verdigris.EchoRequest
@@ -337,6 +337,45 @@ export const EnrollRequestSchema: GenMessage<EnrollRequest> = /*@__PURE__*/
   messageDesc(file_verdigris, 18);
 
 /**
+ * One MCUmgr frame in each direction: an SMP header and its CBOR body. The
+ * device passes the request to Zephyr's MCUmgr and returns MCUmgr's reply.
+ * MCUmgr serves the image and OS groups, which is how a firmware update is
+ * sent, started, and confirmed. High privilege.
+ *
+ * @generated from message verdigris.McuMgrRequest
+ */
+export type McuMgrRequest = Message<"verdigris.McuMgrRequest"> & {
+  /**
+   * @generated from field: bytes frame = 1;
+   */
+  frame: Uint8Array;
+};
+
+/**
+ * Describes the message verdigris.McuMgrRequest.
+ * Use `create(McuMgrRequestSchema)` to create a new message.
+ */
+export const McuMgrRequestSchema: GenMessage<McuMgrRequest> = /*@__PURE__*/
+  messageDesc(file_verdigris, 19);
+
+/**
+ * @generated from message verdigris.McuMgrResponse
+ */
+export type McuMgrResponse = Message<"verdigris.McuMgrResponse"> & {
+  /**
+   * @generated from field: bytes frame = 1;
+   */
+  frame: Uint8Array;
+};
+
+/**
+ * Describes the message verdigris.McuMgrResponse.
+ * Use `create(McuMgrResponseSchema)` to create a new message.
+ */
+export const McuMgrResponseSchema: GenMessage<McuMgrResponse> = /*@__PURE__*/
+  messageDesc(file_verdigris, 20);
+
+/**
  * @generated from message verdigris.Request
  */
 export type Request = Message<"verdigris.Request"> & {
@@ -420,6 +459,12 @@ export type Request = Message<"verdigris.Request"> & {
      */
     value: EnrollRequest;
     case: "enroll";
+  } | {
+    /**
+     * @generated from field: verdigris.McuMgrRequest mcumgr = 14;
+     */
+    value: McuMgrRequest;
+    case: "mcumgr";
   } | { case: undefined; value?: undefined };
 };
 
@@ -428,7 +473,7 @@ export type Request = Message<"verdigris.Request"> & {
  * Use `create(RequestSchema)` to create a new message.
  */
 export const RequestSchema: GenMessage<Request> = /*@__PURE__*/
-  messageDesc(file_verdigris, 19);
+  messageDesc(file_verdigris, 21);
 
 /**
  * @generated from message verdigris.Response
@@ -494,6 +539,12 @@ export type Response = Message<"verdigris.Response"> & {
      */
     value: LedResponse;
     case: "led";
+  } | {
+    /**
+     * @generated from field: verdigris.McuMgrResponse mcumgr = 11;
+     */
+    value: McuMgrResponse;
+    case: "mcumgr";
   } | { case: undefined; value?: undefined };
 };
 
@@ -502,7 +553,7 @@ export type Response = Message<"verdigris.Response"> & {
  * Use `create(ResponseSchema)` to create a new message.
  */
 export const ResponseSchema: GenMessage<Response> = /*@__PURE__*/
-  messageDesc(file_verdigris, 20);
+  messageDesc(file_verdigris, 22);
 
 /**
  * @generated from enum verdigris.Status

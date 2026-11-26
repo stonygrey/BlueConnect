@@ -69,6 +69,20 @@ final class CommandRunner {
         }
     }
 
+    /// Runs `body` with the runner marked busy, for work that opens its own
+    /// sessions. A failure becomes an error toast.
+    func exclusive(_ body: @MainActor () async throws -> Void) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await body()
+        } catch {
+            appLogger.warning("Failed against '\(self.selectedDevice.name ?? "", privacy: .public)': \(describe(error), privacy: .public)")
+            toasts.error(describe(error))
+        }
+    }
+
     func readLed(tier: Tier) async {
         if let on = await run(tier: tier, { try await $0.getLed() }) {
             ledOn[tier] = on

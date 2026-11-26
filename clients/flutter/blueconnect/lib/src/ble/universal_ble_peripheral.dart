@@ -17,7 +17,7 @@ import 'universal_ble_scanner.dart';
 /// One GATT connection through universal_ble. The plugin queues GATT
 /// operations itself and returns futures, so this class only orders them:
 /// connect, request the MTU, discover, subscribe, then one write at a time.
-final class BackendPeripheral implements BlePeripheral {
+final class BackendPeripheral implements BlePeripheral, ThroughputControl {
   BackendPeripheral(this._scanner, this._initial, this._options);
 
   /// How recent the last advertisement must be for a connect to start at once,
@@ -149,6 +149,16 @@ final class BackendPeripheral implements BlePeripheral {
   @override
   Future<Uint8List?> read({Duration? timeout}) => _received.pop(timeout: timeout);
 
+  /// Android grants a 7.5 to 15 ms connection interval on this request and
+  /// keeps 30 to 50 ms without it. The other platforms have no such call, and
+  /// the plugin's error for them is ignored.
+  @override
+  Future<void> requestHighThroughput() async {
+    try {
+      await UniversalBle.requestConnectionPriority(_target, BleConnectionPriority.highPerformance);
+    } catch (_) {}
+  }
+
   @override
   Future<void> write(Uint8List bytes) async {
     if (!_connected) {
@@ -158,7 +168,10 @@ final class BackendPeripheral implements BlePeripheral {
     var offset = 0;
     while (offset < bytes.length) {
       final end = offset + chunk < bytes.length ? offset + chunk : bytes.length;
-      await UniversalBle.write(_target, _options.serviceUuid, _options.rxCharacteristicUuid, bytes.sublist(offset, end));
+      // Only the last value of a call is acknowledged. The device confirms
+      // it after it has taken the values before it, so the call is paced as
+      // a whole and not one value at a time.
+      await UniversalBle.write(_target, _options.serviceUuid, _options.rxCharacteristicUuid, bytes.sublist(offset, end), withoutResponse: end != bytes.length);
       offset = end;
     }
   }

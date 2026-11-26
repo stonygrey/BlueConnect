@@ -20,7 +20,7 @@ android {
         minSdk = 34
         targetSdk = 37
         versionCode = 1
-        versionName = "2.0.0"
+        versionName = "2.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -55,6 +55,9 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.security.crypto)
     implementation(libs.code.scanner)
+    // Nordic's MCUmgr client, for the firmware update sequence. Its frames go
+    // through NoiseMcuMgrTransport, not its own Bluetooth transport.
+    implementation(libs.mcumgr.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)

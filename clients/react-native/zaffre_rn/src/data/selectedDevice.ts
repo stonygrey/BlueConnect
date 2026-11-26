@@ -1,7 +1,7 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import { BleTransportError, InvalidStateError, type Advertisement, type BleScanner } from '@stonygrey/blueconnect';
+import { BleTransportError, BlueConnectConstants, InvalidStateError, type Advertisement, type BleScanner } from '@stonygrey/blueconnect';
 
 import { Observable } from '../state/observable';
 import { pairedName, type PairedDevice, type PairingRepository } from './pairingRepository';
@@ -70,6 +70,11 @@ export class SelectedDevice extends Observable {
   /**
    * Resolves to the selected device's latest advertisement, to connect to.
    * Rejects when nothing is selected, or when the device is not advertising.
+   *
+   * A paired device is found by its id, which the scanner works out from its
+   * tokens. An unpaired device that was selected by a name with a serial
+   * number is also found by that name, because its id is its address, and the
+   * address changes when pairing mode starts or ends.
    */
   async find(): Promise<Advertisement> {
     const id = this.id;
@@ -79,10 +84,14 @@ export class SelectedDevice extends Observable {
     const now = Date.now();
     const seen = this.scanner.current(id);
     if (seen !== null && now - seen.timestamp <= seenWithinMs) return seen;
+    const named = this.findByName();
+    if (named !== null) return named;
     if (await this.scanner.seenSince(id, now, findTimeoutMs)) {
       const heard = this.scanner.current(id);
       if (heard !== null) return heard;
     }
+    const renamed = this.findByName();
+    if (renamed !== null) return renamed;
     const paired = this.paired;
     if (paired !== null) {
       throw new BleTransportError(
@@ -96,5 +105,24 @@ export class SelectedDevice extends Observable {
     this.id = null;
     this.notify();
     throw new BleTransportError(`${name} is no longer advertising. Select a device on the Devices tab.`);
+  }
+
+  /**
+   * The newest advertisement that carries the selected name, for an unpaired
+   * selection whose name has a serial number. The selection moves to its id.
+   */
+  private findByName(): Advertisement | null {
+    if (this.paired !== null || this.advertisedName === BlueConnectConstants.anonymousDeviceName) return null;
+    const now = Date.now();
+    let found: Advertisement | null = null;
+    for (const a of this.scanner.peripherals) {
+      if (a.localName !== this.advertisedName || now - a.timestamp > seenWithinMs) continue;
+      if (found === null || a.timestamp > found.timestamp) found = a;
+    }
+    if (found !== null && found.id !== this.id) {
+      this.id = found.id;
+      this.notify();
+    }
+    return found;
   }
 }

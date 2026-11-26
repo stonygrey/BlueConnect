@@ -46,16 +46,18 @@ internal sealed class ScriptedPipe : IPeripheral
 
     public Task Write(IEnumerable<byte> bytes, CancellationToken cancellationToken = default)
     {
-        var payload = bytes as byte[] ?? bytes.ToArray();
         lock (_written)
         {
-            if (_failAt == _written.Count)
+            foreach (var value in AttValues.Split(bytes as byte[] ?? bytes.ToArray(), MTU))
             {
-                _failAt = null;
-                throw new BleTransportException("scripted write failure");
-            }
+                if (_failAt == _written.Count)
+                {
+                    _failAt = null;
+                    throw new BleTransportException("scripted write failure");
+                }
 
-            _written.Add(payload);
+                _written.Add(value);
+            }
         }
 
         return Task.CompletedTask;

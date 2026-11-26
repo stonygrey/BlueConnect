@@ -52,11 +52,13 @@ final class ScriptedPipe implements BlePeripheral {
 
   @override
   Future<void> write(Uint8List bytes) async {
-    if (_failAt == written.length) {
-      _failAt = null;
-      throw BleTransportException('scripted write failure');
+    for (final value in attValues(bytes, mtu)) {
+      if (_failAt == written.length) {
+        _failAt = null;
+        throw BleTransportException('scripted write failure');
+      }
+      written.add(value);
     }
-    written.add(bytes);
   }
 
   @override
@@ -100,8 +102,18 @@ final class LoopbackPipe implements BlePeripheral {
   Future<Uint8List?> read({Duration? timeout}) => _inbound.pop(timeout: timeout);
 
   @override
-  Future<void> write(Uint8List bytes) async => _peer._inbound.push(bytes);
+  Future<void> write(Uint8List bytes) async => attValues(bytes, mtu).forEach(_peer._inbound.push);
 
   @override
   Future<void> close() async => _inbound.close(BleTransportException('closed'));
+}
+
+/// The ATT values a peripheral sends the bytes of one write as: each [mtu]
+/// bytes long, and the last one shorter.
+List<Uint8List> attValues(Uint8List bytes, int mtu) {
+  final size = mtu < 1 ? 1 : mtu;
+  return [
+    for (var offset = 0; offset < bytes.length; offset += size)
+      bytes.sublist(offset, offset + size < bytes.length ? offset + size : bytes.length),
+  ];
 }

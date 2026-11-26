@@ -10,12 +10,12 @@ let appLogger = Logger(subsystem: "com.stonygrey.zaffre.swift", category: "app")
 
 /// The five tabs, in the order they are shown.
 enum AppTab: Hashable {
-    case devices, noise, high, low, loop
+    case devices, noise, high, low, tools
 }
 
 /// The root model: the scanner, the device list sampled from it every 500 ms,
 /// the open tab, and the objects that hold the pairings, the selected device,
-/// commands, the soak loop, and toasts.
+/// commands, the soak loop, the firmware updater, and toasts.
 @MainActor
 @Observable
 final class AppModel {
@@ -26,6 +26,7 @@ final class AppModel {
     let selectedDevice: SelectedDevice
     let commands: CommandRunner
     let loop: SoakLoop
+    let updater: FirmwareUpdater
 
     /// Devices seen within the expiry window. Devices that advertise a
     /// serial number come first, by name, and the rest follow by id.
@@ -41,6 +42,9 @@ final class AppModel {
         commands = CommandRunner(
             scanner: scanner, options: options, pairings: pairings, selectedDevice: selectedDevice, toasts: toasts)
         loop = SoakLoop(scanner: scanner, options: options, pairings: pairings, selectedDevice: selectedDevice)
+        updater = FirmwareUpdater(
+            scanner: scanner, options: options, pairings: pairings, selectedDevice: selectedDevice,
+            commands: commands, toasts: toasts)
         // The app opens on the commands of the paired device it last worked
         // with. With no such device it opens on the device list.
         let restored = selectedDevice.paired

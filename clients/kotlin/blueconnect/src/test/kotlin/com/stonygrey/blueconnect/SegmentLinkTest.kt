@@ -130,8 +130,9 @@ class SegmentLinkTest {
         assertTrue(SegmentHeader.has(header(pipe, 0), SegmentHeader.START))
         assertTrue(SegmentHeader.has(header(pipe, 1), SegmentHeader.ABORT))
         val startSeq = SegmentHeader.seq(header(pipe, 0))
-        // The failed segment used startSeq+1; the abort occupies the next slot.
-        assertEquals((startSeq + 2) % SegmentHeader.SEQ_MODULUS, SegmentHeader.seq(header(pipe, 1)))
+        // 40 bytes at this MTU are three segments. The abort takes the
+        // sequence number after the last of them.
+        assertEquals((startSeq + 3) % SegmentHeader.SEQ_MODULUS, SegmentHeader.seq(header(pipe, 1)))
     }
 
     @Test

@@ -1,0 +1,47 @@
+// Copyright © 2026 Stony Grey LLC.
+// SPDX-License-Identifier: MIT
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.stonygrey.blueconnect.dfu'
+version = '0.1.0'
+
+android {
+  namespace "com.stonygrey.blueconnect.dfu"
+  defaultConfig {
+    minSdk 34
+    // The expo-autolinking Gradle plugin reads versionName from every module it links.
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+// mcumgr-core 3.4.1 was compiled with Kotlin 2.4. The Kotlin 2.1 compiler
+// that Expo SDK 57 uses refuses to read its class metadata unless this flag is
+// given.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+  compilerOptions {
+    freeCompilerArgs.add('-Xskip-metadata-version-check')
+  }
+}
+
+dependencies {
+  // Nordic's MCUmgr client, for the firmware update sequence. Its frames go
+  // through JsTransport, not its own Bluetooth transport.
+  // mcumgr-core 3.4.1 depends on the Kotlin 2.4 standard library and
+  // coroutines. Expo SDK 57 compiles every module with Kotlin 2.1, which
+  // cannot read the 2.4 library, so both are left out here. The app is
+  // packaged with the versions Expo depends on. The classes of mcumgr-core
+  // that this module uses are written in Java.
+  implementation('no.nordicsemi.android:mcumgr-core:3.4.1') {
+    exclude group: 'org.jetbrains.kotlin'
+    exclude group: 'org.jetbrains.kotlinx'
+  }
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+}

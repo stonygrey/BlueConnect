@@ -10,7 +10,8 @@
 
 export type { AdvertisedState, Advertisement, Rssi } from './abstractions/advertisement';
 export { parseAdvertisedState, singleRssi } from './abstractions/advertisement';
-export type { BlePeripheral, ConnectionState } from './abstractions/blePeripheral';
+export { isThroughputControl } from './abstractions/blePeripheral';
+export type { BlePeripheral, ConnectionState, ThroughputControl } from './abstractions/blePeripheral';
 export type { BleScanner, ScanEvent, ScanEventType } from './abstractions/bleScanner';
 export { BlueConnectConstants, defaultOptions, displayName } from './abstractions/blueConnectOptions';
 export type { BlueConnectOptions } from './abstractions/blueConnectOptions';

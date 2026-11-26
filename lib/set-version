@@ -1,0 +1,62 @@
+#!/bin/bash
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+# Writes one version to the five client apps. Each app shows this version
+# on its Devices tab. The files and the lines it replaces:
+#
+#   MAUI          clients/maui/Zaffre/Zaffre.csproj          ApplicationDisplayVersion
+#   Swift         clients/swift/ZaffreSwift/project.yml      MARKETING_VERSION
+#   Kotlin        clients/kotlin/app/build.gradle.kts        versionName
+#   Flutter       clients/flutter/zaffre_flutter/pubspec.yaml  version
+#   React Native  clients/react-native/zaffre_rn/app.json    version
+#
+# The build numbers (ApplicationVersion, CURRENT_PROJECT_VERSION,
+# versionCode, and the part of the Flutter version after the plus sign) are
+# not changed. The firmware version is not changed. It is in
+# firmware/noise/VERSION.
+#
+# Two apps are built from generated projects, which keep the old version
+# until they are generated again: run `xcodegen generate` in
+# clients/swift/ZaffreSwift, and `npx expo prebuild` for each platform in
+# clients/react-native/zaffre_rn.
+#
+# Usage: lib/set-version <major.minor.revision>
+#        lib/set-version              prints the version in each file
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# One row for each app: the file, then a pattern in three groups. The second
+# group is the version.
+ROWS=(
+  'clients/maui/Zaffre/Zaffre.csproj|(<ApplicationDisplayVersion>)([^<]*)(</ApplicationDisplayVersion>)'
+  'clients/swift/ZaffreSwift/project.yml|(^\s*MARKETING_VERSION: ")([^"]*)(")'
+  'clients/kotlin/app/build.gradle.kts|(^\s*versionName = ")([^"]*)(")'
+  'clients/flutter/zaffre_flutter/pubspec.yaml|(^version: )([^+\s]*)()'
+  'clients/react-native/zaffre_rn/app.json|(^\s*"version": ")([^"]*)(")'
+)
+
+if [[ $# -gt 1 || ( $# -eq 1 && ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ) ]]; then
+  echo "Usage: lib/set-version [<major.minor.revision>]" >&2
+  exit 2
+fi
+
+# A file whose version line is missing or repeated is reported before any
+# file is written.
+for row in "${ROWS[@]}"; do
+  file="${row%%|*}"
+  pattern="${row#*|}"
+  count=$(PATTERN="$pattern" perl -ne '$n++ if /$ENV{PATTERN}/; END { print $n // 0 }' "$file")
+  if [[ "$count" != 1 ]]; then
+    echo "$file: expected one version line, found $count" >&2
+    exit 1
+  fi
+done
+
+for row in "${ROWS[@]}"; do
+  file="${row%%|*}"
+  pattern="${row#*|}"
+  if [[ $# -eq 1 ]]; then
+    PATTERN="$pattern" VERSION="$1" perl -i -pe 's/$ENV{PATTERN}/$1$ENV{VERSION}$3/' "$file"
+  fi
+  PATTERN="$pattern" FILE="$file" perl -ne 'printf "%-10s %s\n", $2, $ENV{FILE} if /$ENV{PATTERN}/' "$file"
+done

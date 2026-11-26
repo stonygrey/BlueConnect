@@ -36,7 +36,11 @@ internal sealed class LoopbackPipe : IPeripheral
 
     public Task Write(IEnumerable<byte> bytes, CancellationToken cancellationToken = default)
     {
-        _peer!._inbound.Add(bytes as byte[] ?? bytes.ToArray(), cancellationToken);
+        foreach (var value in AttValues.Split(bytes as byte[] ?? bytes.ToArray(), MTU))
+        {
+            _peer!._inbound.Add(value, cancellationToken);
+        }
+
         return Task.CompletedTask;
     }
 

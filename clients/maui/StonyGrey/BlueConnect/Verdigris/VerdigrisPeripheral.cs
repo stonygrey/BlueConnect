@@ -143,6 +143,25 @@ public class VerdigrisPeripheral : IVerdigrisPeripheral
         await Invoke(request, Response.ResultOneofCase.Ack, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The longest MCUmgr frame the device accepts or returns (<c>DFU_FRAME_MAX</c> in dfu.h).</summary>
+    public const int MaxMcuMgrFrame = 2048;
+
+    /// <summary>
+    /// Longer than the 30 s the firmware waits for MCUmgr's reply
+    /// (<c>DFU_REPLY_SECONDS</c> in dfu.c), so that the host is still waiting
+    /// when the device reports that MCUmgr did not reply.
+    /// </summary>
+    private static readonly TimeSpan McuMgrTimeout = TimeSpan.FromSeconds(40);
+
+    public async Task<byte[]> McuMgr(ReadOnlyMemory<byte> frame, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(frame.Length, MaxMcuMgrFrame);
+
+        var request = new Request { Mcumgr = new McuMgrRequest { Frame = ByteString.CopyFrom(frame.Span) } };
+        var response = await Invoke(request, Response.ResultOneofCase.Mcumgr, cancellationToken, McuMgrTimeout).ConfigureAwait(false);
+        return response.Mcumgr.Frame.ToByteArray();
+    }
+
     public void Dispose()
     {
         Dispose(disposing: true);

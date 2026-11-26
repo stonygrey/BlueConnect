@@ -19,6 +19,7 @@ import com.stonygrey.blueconnect.abstractions.BleTransportException
 import com.stonygrey.blueconnect.abstractions.BlueConnectConstants
 import com.stonygrey.blueconnect.abstractions.BlueConnectOptions
 import com.stonygrey.blueconnect.abstractions.ConnectionState
+import com.stonygrey.blueconnect.abstractions.ThroughputControl
 import com.stonygrey.blueconnect.core.ConnectRetry
 import com.stonygrey.blueconnect.core.IoLog
 import java.util.UUID
@@ -45,7 +46,7 @@ class AndroidPeripheral(
     /** The advertisement this peripheral was created from. */
     private val initial: Advertisement,
     private val options: BlueConnectOptions,
-) : BlePeripheral {
+) : BlePeripheral, ThroughputControl {
     /**
      * The device's latest advertisement. Once the scanner has dropped the
      * device, it is the advertisement this peripheral was created from.
@@ -167,6 +168,14 @@ class AndroidPeripheral(
 
     override suspend fun read(): ByteArray = received.receive()
 
+    /**
+     * Android grants a 7.5 to 15 ms connection interval on this request and
+     * keeps 30 to 50 ms without it.
+     */
+    override fun requestHighThroughput() {
+        gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+    }
+
     override suspend fun write(bytes: ByteArray) {
         check(connected) { "Peripheral is not connected." }
         val g = gatt ?: throw IllegalStateException("Peripheral is not connected.")
@@ -176,7 +185,14 @@ class AndroidPeripheral(
         while (offset < bytes.size) {
             val end = minOf(offset + mtu, bytes.size)
             val waiter = newWaiter(Slot.WRITE)
-            val status = g.writeCharacteristic(rx, bytes.copyOfRange(offset, end), BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
+            // Only the last value of a call is acknowledged. The device
+            // confirms it after it has taken the values before it, so the
+            // call is paced as a whole and not one value at a time. Android
+            // calls onCharacteristicWrite for both write types: after the
+            // device's response for the default type, and once the value has
+            // been handed to the controller for the other.
+            val type = if (end == bytes.size) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+            val status = g.writeCharacteristic(rx, bytes.copyOfRange(offset, end), type)
             if (status != BluetoothStatusCodes.SUCCESS) {
                 clearWaiter(Slot.WRITE)
                 throw BleTransportException("Characteristic write failed: $status")

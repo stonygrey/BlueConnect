@@ -83,43 +83,49 @@ public sealed class SegmentLink : IDisposable
             var seq = Random.Shared.Next(SegmentHeader.SeqModulus);
             var offset = 0;
             var first = true;
+
+            // The segments are joined and written in one call. Each segment
+            // but the last is one ATT value long, so the peripheral sends the
+            // bytes as these segments, and acknowledges the last one.
+            var segments = new MemoryStream(message.Length + (message.Length / Math.Max(1, cap)) + 1);
+            do
+            {
+                var n = Math.Min(cap, message.Length - offset);
+                byte flags = 0;
+                if (first)
+                {
+                    flags |= SegmentHeader.Start;
+                }
+
+                if (offset + n == message.Length)
+                {
+                    flags |= SegmentHeader.End;
+                }
+
+                var segment = new byte[1 + n];
+                segment[0] = SegmentHeader.Pack(seq, flags);
+                if (n > 0)
+                {
+                    message.Span.Slice(offset, n).CopyTo(segment.AsSpan(1));
+                }
+
+                _logger?.Here()?.LogInformation("{Line}", IoLog.Segment("write", seq, flags, segment));
+                segments.Write(segment);
+                offset += n;
+                first = false;
+                seq = (seq + 1) % SegmentHeader.SeqModulus;
+            }
+            while (offset < message.Length);
+
             try
             {
-                do
-                {
-                    var n = Math.Min(cap, message.Length - offset);
-                    var last = offset + n == message.Length;
-                    byte flags = 0;
-                    if (first)
-                    {
-                        flags |= SegmentHeader.Start;
-                    }
-
-                    if (last)
-                    {
-                        flags |= SegmentHeader.End;
-                    }
-
-                    var segment = new byte[1 + n];
-                    segment[0] = SegmentHeader.Pack(seq, flags);
-                    if (n > 0)
-                    {
-                        message.Span.Slice(offset, n).CopyTo(segment.AsSpan(1));
-                    }
-
-                    _logger?.Here()?.LogInformation("{Line}", IoLog.Segment("write", seq, flags, segment));
-                    await _peripheral.Write(segment, cancellationToken).ConfigureAwait(false);
-                    offset += n;
-                    first = false;
-                    seq = (seq + 1) % SegmentHeader.SeqModulus;
-                }
-                while (offset < message.Length);
+                await _peripheral.Write(segments.ToArray(), cancellationToken).ConfigureAwait(false);
             }
             catch
             {
                 // The caller's token may already be cancelled; do not hang the abort.
                 using var abortTimeout = new CancellationTokenSource(AbortWriteTimeout);
-                await TrySendAbortCore((seq + 1) % SegmentHeader.SeqModulus, abortTimeout.Token)
+                await TrySendAbortCore(seq, abortTimeout.Token)
                     .ConfigureAwait(false);
                 throw;
             }

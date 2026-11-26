@@ -5,7 +5,7 @@
 The Flutter client of the Verdigris device. It scans for the device,
 pairs or provisions each privilege tier over the Noise link, runs the
 serial number, LED 1, and Echo commands, and repeats connect, echo, and
-disconnect on the Loop tab. The protocol code is the `blueconnect`
+disconnect on the Tools tab. The protocol code is the `blueconnect`
 package next to this app; this app holds the screens, the stores, and
 the command flow.
 

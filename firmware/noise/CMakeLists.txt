@@ -24,8 +24,12 @@ if(CONFIG_VERDIGRIS)
   target_sources(app PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../common/src/verdigris.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../common/src/segment.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../common/src/dfu.c
     src/link.c
     src/pairing_ui.c)
+  # dfu.c includes MCUmgr's img_mgmt.h, which includes MCUboot's image
+  # header. This interface library supplies MCUboot's include directories.
+  target_link_libraries(app PRIVATE MCUBOOT_BOOTUTIL)
 endif()
 
 # The peripheral_uart chassis is shared; src/main.c is the app-init shim.

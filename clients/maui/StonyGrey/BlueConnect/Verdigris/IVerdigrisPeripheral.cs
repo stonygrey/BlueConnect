@@ -61,4 +61,11 @@ public interface IVerdigrisPeripheral : IDisposable, IAsyncDisposable
     /// slot, replacing any earlier occupant.
     /// </summary>
     Task Enroll(ReadOnlyMemory<byte> clientPublicKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sends one MCUmgr frame (an SMP header and its CBOR body) and returns
+    /// the frame MCUmgr on the device replies with. Needs a high privilege
+    /// session.
+    /// </summary>
+    Task<byte[]> McuMgr(ReadOnlyMemory<byte> frame, CancellationToken cancellationToken = default);
 }

@@ -4,7 +4,7 @@
 import BlueConnect
 import SwiftUI
 
-/// The five tabs: Devices, Noise, High, Low, and Loop. Every tab opens with no
+/// The five tabs: Devices, Noise, High, Low, and Tools. Every tab opens with no
 /// device selected, and its buttons are disabled until one is. Toasts overlay
 /// everything.
 struct ContentView: View {
@@ -25,8 +25,8 @@ struct ContentView: View {
             Tab("Low", systemImage: "arrow.down.circle", value: AppTab.low) {
                 CommandsView(tier: .low)
             }
-            Tab("Loop", systemImage: "repeat", value: AppTab.loop) {
-                LoopView()
+            Tab("Tools", systemImage: "wrench.and.screwdriver", value: AppTab.tools) {
+                ToolsView()
             }
         }
         .overlay(alignment: .bottom) {

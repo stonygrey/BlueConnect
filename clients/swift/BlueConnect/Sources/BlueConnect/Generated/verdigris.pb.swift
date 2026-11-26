@@ -359,6 +359,34 @@ public nonisolated struct Verdigris_EnrollRequest: Sendable {
   public init() {}
 }
 
+/// One MCUmgr frame in each direction: an SMP header and its CBOR body. The
+/// device passes the request to Zephyr's MCUmgr and returns MCUmgr's reply.
+/// MCUmgr serves the image and OS groups, which is how a firmware update is
+/// sent, started, and confirmed. High privilege.
+public nonisolated struct Verdigris_McuMgrRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var frame: Data = Data()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+public nonisolated struct Verdigris_McuMgrResponse: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var frame: Data = Data()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 public nonisolated struct Verdigris_Request: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -464,6 +492,14 @@ public nonisolated struct Verdigris_Request: Sendable {
     set {op = .enroll(newValue)}
   }
 
+  public var mcumgr: Verdigris_McuMgrRequest {
+    get {
+      if case .mcumgr(let v)? = op {return v}
+      return Verdigris_McuMgrRequest()
+    }
+    set {op = .mcumgr(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Op: Equatable, Sendable {
@@ -479,6 +515,7 @@ public nonisolated struct Verdigris_Request: Sendable {
     case getLed(Verdigris_GetLedRequest)
     case setLed(Verdigris_SetLedRequest)
     case enroll(Verdigris_EnrollRequest)
+    case mcumgr(Verdigris_McuMgrRequest)
 
   }
 
@@ -554,6 +591,14 @@ public nonisolated struct Verdigris_Response: Sendable {
     set {result = .led(newValue)}
   }
 
+  public var mcumgr: Verdigris_McuMgrResponse {
+    get {
+      if case .mcumgr(let v)? = result {return v}
+      return Verdigris_McuMgrResponse()
+    }
+    set {result = .mcumgr(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Result: Equatable, Sendable {
@@ -564,6 +609,7 @@ public nonisolated struct Verdigris_Response: Sendable {
     case name(Verdigris_NameResponse)
     case ack(Verdigris_AckResponse)
     case led(Verdigris_LedResponse)
+    case mcumgr(Verdigris_McuMgrResponse)
 
   }
 
@@ -1097,9 +1143,69 @@ nonisolated extension Verdigris_EnrollRequest: SwiftProtobuf.Message, SwiftProto
   }
 }
 
+nonisolated extension Verdigris_McuMgrRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".McuMgrRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}frame\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBytesField(value: &self.frame) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.frame.isEmpty {
+      try visitor.visitSingularBytesField(value: self.frame, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Verdigris_McuMgrRequest, rhs: Verdigris_McuMgrRequest) -> Bool {
+    if lhs.frame != rhs.frame {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Verdigris_McuMgrResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".McuMgrResponse"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}frame\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBytesField(value: &self.frame) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.frame.isEmpty {
+      try visitor.visitSingularBytesField(value: self.frame, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Verdigris_McuMgrResponse, rhs: Verdigris_McuMgrResponse) -> Bool {
+    if lhs.frame != rhs.frame {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Verdigris_Request: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Request"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}echo\0\u{1}sqrt\0\u{1}fib\0\u{3}get_time\0\u{3}set_time\0\u{3}set_serial_number\0\u{1}pair\0\u{1}unpair\0\u{3}get_serial_number\0\u{3}get_led\0\u{3}set_led\0\u{1}enroll\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}echo\0\u{1}sqrt\0\u{1}fib\0\u{3}get_time\0\u{3}set_time\0\u{3}set_serial_number\0\u{1}pair\0\u{1}unpair\0\u{3}get_serial_number\0\u{3}get_led\0\u{3}set_led\0\u{1}enroll\0\u{1}mcumgr\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1264,6 +1370,19 @@ nonisolated extension Verdigris_Request: SwiftProtobuf.Message, SwiftProtobuf._M
           self.op = .enroll(v)
         }
       }()
+      case 14: try {
+        var v: Verdigris_McuMgrRequest?
+        var hadOneofValue = false
+        if let current = self.op {
+          hadOneofValue = true
+          if case .mcumgr(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.op = .mcumgr(v)
+        }
+      }()
       default: break
       }
     }
@@ -1326,6 +1445,10 @@ nonisolated extension Verdigris_Request: SwiftProtobuf.Message, SwiftProtobuf._M
       guard case .enroll(let v)? = self.op else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
     }()
+    case .mcumgr?: try {
+      guard case .mcumgr(let v)? = self.op else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+    }()
     case nil: break
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -1341,7 +1464,7 @@ nonisolated extension Verdigris_Request: SwiftProtobuf.Message, SwiftProtobuf._M
 
 nonisolated extension Verdigris_Response: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Response"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}status\0\u{1}detail\0\u{1}echo\0\u{1}sqrt\0\u{1}fib\0\u{1}time\0\u{1}name\0\u{1}ack\0\u{1}led\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}status\0\u{1}detail\0\u{1}echo\0\u{1}sqrt\0\u{1}fib\0\u{1}time\0\u{1}name\0\u{1}ack\0\u{1}led\0\u{1}mcumgr\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1443,6 +1566,19 @@ nonisolated extension Verdigris_Response: SwiftProtobuf.Message, SwiftProtobuf._
           self.result = .led(v)
         }
       }()
+      case 11: try {
+        var v: Verdigris_McuMgrResponse?
+        var hadOneofValue = false
+        if let current = self.result {
+          hadOneofValue = true
+          if case .mcumgr(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.result = .mcumgr(v)
+        }
+      }()
       default: break
       }
     }
@@ -1490,6 +1626,10 @@ nonisolated extension Verdigris_Response: SwiftProtobuf.Message, SwiftProtobuf._
     case .led?: try {
       guard case .led(let v)? = self.result else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+    }()
+    case .mcumgr?: try {
+      guard case .mcumgr(let v)? = self.result else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
     }()
     case nil: break
     }

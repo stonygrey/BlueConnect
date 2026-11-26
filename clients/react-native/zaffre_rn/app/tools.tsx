@@ -3,12 +3,12 @@
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { LoopScreen } from '../src/ui/LoopScreen';
+import { ToolsScreen } from '../src/ui/ToolsScreen';
 
-export default function Loop() {
+export default function Tools() {
   return (
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
-      <LoopScreen />
+      <ToolsScreen />
     </SafeAreaView>
   );
 }

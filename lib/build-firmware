@@ -47,8 +47,23 @@ APP_DIR="$(pwd)/firmware/$APP"
 BUILD_DIR="$APP_DIR/build"
 WORKSPACE="$NCS_ROOT/$NCS_VERSION"
 
-nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- bash -c \
-  "cd '$WORKSPACE' && west build -b '$BOARD' -d '$BUILD_DIR' '$APP_DIR' $PRISTINE"
+# MCUboot starts only images signed with this Ed25519 key. The first build
+# creates it. The file is a credential and .gitignore lists it.
+SIGNING_KEY="$(pwd)/lib/firmware-signing.key"
+IMGTOOL="$WORKSPACE/bootloader/mcuboot/scripts/imgtool.py"
 
-# The hex path component is the sysbuild image name, which is the app dir name.
-echo "built: $BUILD_DIR/$APP/zephyr/zephyr.hex"
+if [[ ! -f "$SIGNING_KEY" ]]; then
+  nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- \
+    python3 "$IMGTOOL" keygen -t ed25519 -k "$SIGNING_KEY"
+  chmod 600 "$SIGNING_KEY"
+  echo "created: $SIGNING_KEY"
+fi
+
+nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- bash -c \
+  "cd '$WORKSPACE' && west build -b '$BOARD' -d '$BUILD_DIR' '$APP_DIR' $PRISTINE -- \
+     -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE='\"$SIGNING_KEY\"'"
+
+# west flash writes MCUboot and zephyr.signed.hex. zephyr.signed.bin is the
+# update image a client sends to the device.
+echo "built: $BUILD_DIR/$APP/zephyr/zephyr.signed.hex"
+echo "update image: $BUILD_DIR/$APP/zephyr/zephyr.signed.bin"

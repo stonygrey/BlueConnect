@@ -28,6 +28,10 @@ abstract interface class BlePeripheral {
   /// Dart has no task cancellation, so the timeout is part of the call.
   Future<Uint8List?> read({Duration? timeout});
 
+  /// Sends the bytes as ATT values of [mtu] bytes, the last one shorter when
+  /// the bytes do not divide evenly, in order. The future completes when the
+  /// device has acknowledged the last value. The values before it are sent
+  /// without acknowledgement, so several go in one connection event.
   Future<void> write(Uint8List bytes);
 
   /// Connection state changes, broadcast.
@@ -35,4 +39,14 @@ abstract interface class BlePeripheral {
 
   /// Disconnects if connected and releases the platform object. Idempotent.
   Future<void> close();
+}
+
+/// An optional ability of a peripheral, apart from [BlePeripheral]: the
+/// platform lets the app request a short connection interval. A caller tests
+/// for it with `if (peripheral case final ThroughputControl control)`.
+abstract interface class ThroughputControl {
+  /// Requests the shortest connection interval the platform grants, for a
+  /// transfer of many messages. The request lasts until the connection
+  /// closes.
+  Future<void> requestHighThroughput();
 }

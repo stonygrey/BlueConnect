@@ -492,6 +492,7 @@ $RECYCLE.BIN/
 
 # west/CMake build output
 firmware/**/build/
+firmware/**/build-update/
 
 # Build-time copies of the repo-root proto (configure_file in CMakeLists)
 firmware/**/src/verdigris.proto
@@ -505,6 +506,9 @@ firmware/**/src/verdigris.options
 
 # Noise endorsement CA private key (tool-only; never firmware or Zaffre)
 lib/noise-ca.key
+
+# Firmware signing private key (MCUboot verifies its signatures)
+lib/firmware-signing.key
 
 .hwtest
 
@@ -529,11 +533,14 @@ clients/flutter/**/Pods/
 clients/flutter/**/*.iml
 clients/flutter/**/.idea/
 clients/flutter/**/pubspec.lock
+clients/flutter/**/Package.resolved
 clients/react-native/node_modules/
 clients/react-native/**/node_modules/
 clients/react-native/**/.expo/
 clients/react-native/zaffre_rn/ios/
 clients/react-native/zaffre_rn/android/
+clients/react-native/*/android/build/
+clients/react-native/*/android/.gradle/
 clients/react-native/**/expo-env.d.ts
 clients/react-native/zaffre_rn/uitests/ZaffreReactUITests.xcodeproj/
 clients/react-native/zaffre_rn/uitests/build/

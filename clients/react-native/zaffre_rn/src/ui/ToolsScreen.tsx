@@ -7,10 +7,11 @@ import { useApp } from '../state/container';
 import { useObservable } from '../state/observable';
 import { DeviceHeader } from './DeviceHeader';
 import { usePalette } from './theme';
-import { Body, Button, Caption, Title } from './widgets';
+import { UpdateCard } from './UpdateCard';
+import { Body, Button, Caption, Card, Heading } from './widgets';
 
-/** The Loop tab: start and stop the soak loop and watch its counters. */
-export function LoopScreen() {
+/** The Tools tab: the firmware update card, and below it the soak loop with its counters. */
+export function ToolsScreen() {
   const app = useApp();
   useObservable(app.loop);
   useObservable(app.selected);
@@ -33,34 +34,37 @@ export function LoopScreen() {
   return (
     <ScrollView style={{ backgroundColor: palette.background }} contentContainerStyle={styles.content}>
       <DeviceHeader />
-      <Title>{loop.isRunning ? 'Loop (running)' : 'Loop'}</Title>
-      <View style={styles.row}>
-        <Button
-          label="Start"
-          variant="filled"
-          disabled={loop.isRunning || app.selected.id === null}
-          onPress={() => loop.start()}
-          testID="loop-start"
-        />
-        <Button label="Stop" disabled={!loop.isRunning} onPress={() => loop.stop()} testID="loop-stop" />
-      </View>
-      <Caption>Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.</Caption>
-      <View style={styles.gap} />
-      {rows.map(([label, value, tag]) => (
-        <View key={tag} style={styles.stat}>
-          <Body>{label}</Body>
-          <Text style={[styles.value, { color: palette.text }]} testID={tag}>
-            {value}
-          </Text>
+      <UpdateCard />
+      <Card>
+        <Heading>{loop.isRunning ? 'Connection soak test (running)' : 'Connection soak test'}</Heading>
+        <View style={styles.row}>
+          <Button
+            label="Start"
+            variant="filled"
+            disabled={loop.isRunning || app.selected.id === null}
+            onPress={() => loop.start()}
+            testID="loop-start"
+          />
+          <Button label="Stop" disabled={!loop.isRunning} onPress={() => loop.stop()} testID="loop-stop" />
         </View>
-      ))}
+        <Caption>Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.</Caption>
+        <View style={styles.gap} />
+        {rows.map(([label, value, tag]) => (
+          <View key={tag} style={styles.stat}>
+            <Body>{label}</Body>
+            <Text style={[styles.value, { color: palette.text }]} testID={tag}>
+              {value}
+            </Text>
+          </View>
+        ))}
+      </Card>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 16 },
-  row: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  content: { padding: 16, gap: 12 },
+  row: { flexDirection: 'row', gap: 8, marginTop: 8, marginBottom: 8 },
   gap: { height: 8 },
   stat: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
   value: { fontFamily: 'Menlo', fontSize: 14 },

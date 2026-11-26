@@ -75,14 +75,6 @@ class PairedDevice(
 
     fun with(tier: Tier, pairing: TierPairing?): PairedDevice =
         if (tier == Tier.LOW) PairedDevice(id, key, name, pairing, high) else PairedDevice(id, key, name, low, pairing)
-
-    /** The tiers the app is paired in, as the label the device list shows. */
-    val pairedAs: String
-        get() = when {
-            low != null && high != null -> "paired: low + high"
-            low != null -> "paired: low"
-            else -> "paired: high"
-        }
 }
 
 /**
@@ -339,12 +331,19 @@ class SelectedDevice(private val scanner: BleScanner, private val pairings: Pair
     /**
      * Returns the selected device's latest advertisement, to connect to.
      * Throws when nothing is selected, or when the device is not advertising.
+     *
+     * A paired device is found by its id, which the scanner works out from
+     * its tokens. An unpaired device that was selected by a name with a serial
+     * number is also found by that name, because its id is its address, and
+     * the address changes when pairing mode starts or ends.
      */
     suspend fun find(): Advertisement {
         val (id, name) = chosen.value ?: throw IllegalStateException("No device is selected. Select one on the Devices tab.")
         val now = System.currentTimeMillis()
         scanner.current(id)?.takeIf { now - it.timestampMillis <= SEEN_WITHIN_MILLIS }?.let { return it }
+        findByName(name)?.let { return it }
         if (scanner.seenSince(id, now, FIND_TIMEOUT)) scanner.current(id)?.let { return it }
+        findByName(name)?.let { return it }
         pairings.device(id)?.let {
             throw BleTransportException(
                 "${it.displayName} is not advertising to this app. It may be out of range, or it may have been reset. To pair again, unpair on the Noise tab first.",
@@ -355,6 +354,20 @@ class SelectedDevice(private val scanner: BleScanner, private val pairings: Pair
         // selects the device again.
         chosen.value = null
         throw BleTransportException("$name is no longer advertising. Select a device on the Devices tab.")
+    }
+
+    /**
+     * The newest advertisement that carries [name], for an unpaired selection
+     * whose name has a serial number. The selection moves to its id.
+     */
+    private fun findByName(name: String): Advertisement? {
+        if (state.value?.paired != null || name == BlueConnectConstants.ANONYMOUS_DEVICE_NAME) return null
+        val now = System.currentTimeMillis()
+        val found = scanner.peripherals
+            .filter { it.localName == name && now - it.timestampMillis <= SEEN_WITHIN_MILLIS }
+            .maxByOrNull { it.timestampMillis } ?: return null
+        chosen.value = found.id to name
+        return found
     }
 
     private companion object {

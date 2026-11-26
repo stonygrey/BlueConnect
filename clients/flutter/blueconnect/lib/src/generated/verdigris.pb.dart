@@ -1042,6 +1042,126 @@ class EnrollRequest extends $pb.GeneratedMessage {
   void clearClientPublicKey() => $_clearField(1);
 }
 
+/// One MCUmgr frame in each direction: an SMP header and its CBOR body. The
+/// device passes the request to Zephyr's MCUmgr and returns MCUmgr's reply.
+/// MCUmgr serves the image and OS groups, which is how a firmware update is
+/// sent, started, and confirmed. High privilege.
+class McuMgrRequest extends $pb.GeneratedMessage {
+  factory McuMgrRequest({
+    $core.List<$core.int>? frame,
+  }) {
+    final result = McuMgrRequest._();
+    if (frame != null) result.frame = frame;
+    return result;
+  }
+
+  McuMgrRequest._();
+
+  factory McuMgrRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      McuMgrRequest()..mergeFromBuffer(data, registry);
+  factory McuMgrRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      McuMgrRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'McuMgrRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'verdigris'),
+      createEmptyInstance: McuMgrRequest.$_createMessage)
+    ..a<$core.List<$core.int>>(
+        1, _omitFieldNames ? '' : 'frame', $pb.PbFieldType.OY)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  McuMgrRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  McuMgrRequest copyWith(void Function(McuMgrRequest) updates) =>
+      super.copyWith((message) => updates(message as McuMgrRequest))
+          as McuMgrRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use McuMgrRequest() / McuMgrRequest.new instead')
+  static McuMgrRequest create() => McuMgrRequest._();
+  static $pb.GeneratedMessage $_createMessage() => McuMgrRequest._();
+  @$core.override
+  McuMgrRequest createEmptyInstance() => McuMgrRequest._();
+  @$core.pragma('dart2js:noInline')
+  static McuMgrRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<McuMgrRequest>(
+          McuMgrRequest.$_createMessage);
+  static McuMgrRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.List<$core.int> get frame => $_getN(0);
+  @$pb.TagNumber(1)
+  set frame($core.List<$core.int> value) => $_setBytes(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasFrame() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearFrame() => $_clearField(1);
+}
+
+class McuMgrResponse extends $pb.GeneratedMessage {
+  factory McuMgrResponse({
+    $core.List<$core.int>? frame,
+  }) {
+    final result = McuMgrResponse._();
+    if (frame != null) result.frame = frame;
+    return result;
+  }
+
+  McuMgrResponse._();
+
+  factory McuMgrResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      McuMgrResponse()..mergeFromBuffer(data, registry);
+  factory McuMgrResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      McuMgrResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'McuMgrResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'verdigris'),
+      createEmptyInstance: McuMgrResponse.$_createMessage)
+    ..a<$core.List<$core.int>>(
+        1, _omitFieldNames ? '' : 'frame', $pb.PbFieldType.OY)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  McuMgrResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  McuMgrResponse copyWith(void Function(McuMgrResponse) updates) =>
+      super.copyWith((message) => updates(message as McuMgrResponse))
+          as McuMgrResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use McuMgrResponse() / McuMgrResponse.new instead')
+  static McuMgrResponse create() => McuMgrResponse._();
+  static $pb.GeneratedMessage $_createMessage() => McuMgrResponse._();
+  @$core.override
+  McuMgrResponse createEmptyInstance() => McuMgrResponse._();
+  @$core.pragma('dart2js:noInline')
+  static McuMgrResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<McuMgrResponse>(
+          McuMgrResponse.$_createMessage);
+  static McuMgrResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.List<$core.int> get frame => $_getN(0);
+  @$pb.TagNumber(1)
+  set frame($core.List<$core.int> value) => $_setBytes(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasFrame() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearFrame() => $_clearField(1);
+}
+
 enum Request_Op {
   echo,
   sqrt,
@@ -1055,6 +1175,7 @@ enum Request_Op {
   getLed,
   setLed,
   enroll,
+  mcumgr,
   notSet
 }
 
@@ -1073,6 +1194,7 @@ class Request extends $pb.GeneratedMessage {
     GetLedRequest? getLed,
     SetLedRequest? setLed,
     EnrollRequest? enroll,
+    McuMgrRequest? mcumgr,
   }) {
     final result = Request._();
     if (id != null) result.id = id;
@@ -1088,6 +1210,7 @@ class Request extends $pb.GeneratedMessage {
     if (getLed != null) result.getLed = getLed;
     if (setLed != null) result.setLed = setLed;
     if (enroll != null) result.enroll = enroll;
+    if (mcumgr != null) result.mcumgr = mcumgr;
     return result;
   }
 
@@ -1113,13 +1236,14 @@ class Request extends $pb.GeneratedMessage {
     11: Request_Op.getLed,
     12: Request_Op.setLed,
     13: Request_Op.enroll,
+    14: Request_Op.mcumgr,
     0: Request_Op.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'Request',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'verdigris'),
       createEmptyInstance: Request.$_createMessage)
-    ..oo(0, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+    ..oo(0, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
     ..aI(1, _omitFieldNames ? '' : 'id', fieldType: $pb.PbFieldType.OU3)
     ..aOM<EchoRequest>(2, _omitFieldNames ? '' : 'echo',
         subBuilder: EchoRequest.$_createMessage)
@@ -1145,6 +1269,8 @@ class Request extends $pb.GeneratedMessage {
         subBuilder: SetLedRequest.$_createMessage)
     ..aOM<EnrollRequest>(13, _omitFieldNames ? '' : 'enroll',
         subBuilder: EnrollRequest.$_createMessage)
+    ..aOM<McuMgrRequest>(14, _omitFieldNames ? '' : 'mcumgr',
+        subBuilder: McuMgrRequest.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1179,6 +1305,7 @@ class Request extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
+  @$pb.TagNumber(14)
   Request_Op whichOp() => _Request_OpByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(2)
   @$pb.TagNumber(3)
@@ -1192,6 +1319,7 @@ class Request extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
+  @$pb.TagNumber(14)
   void clearOp() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -1334,9 +1462,20 @@ class Request extends $pb.GeneratedMessage {
   void clearEnroll() => $_clearField(13);
   @$pb.TagNumber(13)
   EnrollRequest ensureEnroll() => $_ensure(12);
+
+  @$pb.TagNumber(14)
+  McuMgrRequest get mcumgr => $_getN(13);
+  @$pb.TagNumber(14)
+  set mcumgr(McuMgrRequest value) => $_setField(14, value);
+  @$pb.TagNumber(14)
+  $core.bool hasMcumgr() => $_has(13);
+  @$pb.TagNumber(14)
+  void clearMcumgr() => $_clearField(14);
+  @$pb.TagNumber(14)
+  McuMgrRequest ensureMcumgr() => $_ensure(13);
 }
 
-enum Response_Result { echo, sqrt, fib, time, name, ack, led, notSet }
+enum Response_Result { echo, sqrt, fib, time, name, ack, led, mcumgr, notSet }
 
 class Response extends $pb.GeneratedMessage {
   factory Response({
@@ -1350,6 +1489,7 @@ class Response extends $pb.GeneratedMessage {
     NameResponse? name,
     AckResponse? ack,
     LedResponse? led,
+    McuMgrResponse? mcumgr,
   }) {
     final result = Response._();
     if (id != null) result.id = id;
@@ -1362,6 +1502,7 @@ class Response extends $pb.GeneratedMessage {
     if (name != null) result.name = name;
     if (ack != null) result.ack = ack;
     if (led != null) result.led = led;
+    if (mcumgr != null) result.mcumgr = mcumgr;
     return result;
   }
 
@@ -1382,13 +1523,14 @@ class Response extends $pb.GeneratedMessage {
     8: Response_Result.name,
     9: Response_Result.ack,
     10: Response_Result.led,
+    11: Response_Result.mcumgr,
     0: Response_Result.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'Response',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'verdigris'),
       createEmptyInstance: Response.$_createMessage)
-    ..oo(0, [4, 5, 6, 7, 8, 9, 10])
+    ..oo(0, [4, 5, 6, 7, 8, 9, 10, 11])
     ..aI(1, _omitFieldNames ? '' : 'id', fieldType: $pb.PbFieldType.OU3)
     ..aE<Status>(2, _omitFieldNames ? '' : 'status', enumValues: Status.values)
     ..aOS(3, _omitFieldNames ? '' : 'detail')
@@ -1406,6 +1548,8 @@ class Response extends $pb.GeneratedMessage {
         subBuilder: AckResponse.$_createMessage)
     ..aOM<LedResponse>(10, _omitFieldNames ? '' : 'led',
         subBuilder: LedResponse.$_createMessage)
+    ..aOM<McuMgrResponse>(11, _omitFieldNames ? '' : 'mcumgr',
+        subBuilder: McuMgrResponse.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1435,6 +1579,7 @@ class Response extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   @$pb.TagNumber(9)
   @$pb.TagNumber(10)
+  @$pb.TagNumber(11)
   Response_Result whichResult() => _Response_ResultByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(4)
   @$pb.TagNumber(5)
@@ -1443,6 +1588,7 @@ class Response extends $pb.GeneratedMessage {
   @$pb.TagNumber(8)
   @$pb.TagNumber(9)
   @$pb.TagNumber(10)
+  @$pb.TagNumber(11)
   void clearResult() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -1548,6 +1694,17 @@ class Response extends $pb.GeneratedMessage {
   void clearLed() => $_clearField(10);
   @$pb.TagNumber(10)
   LedResponse ensureLed() => $_ensure(9);
+
+  @$pb.TagNumber(11)
+  McuMgrResponse get mcumgr => $_getN(10);
+  @$pb.TagNumber(11)
+  set mcumgr(McuMgrResponse value) => $_setField(11, value);
+  @$pb.TagNumber(11)
+  $core.bool hasMcumgr() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearMcumgr() => $_clearField(11);
+  @$pb.TagNumber(11)
+  McuMgrResponse ensureMcumgr() => $_ensure(10);
 }
 
 const $core.bool _omitFieldNames =

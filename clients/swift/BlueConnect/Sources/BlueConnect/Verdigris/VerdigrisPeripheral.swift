@@ -50,7 +50,16 @@ public actor VerdigrisPeripheral {
     /// window.
     static let pairTimeout: Duration = .seconds(40)
 
-    public let peripheral: any BlePeripheral
+    /// The longest MCUmgr frame the device accepts or returns (`DFU_FRAME_MAX`
+    /// in dfu.h).
+    public static let maxMcuMgrFrame = 2048
+
+    /// Longer than the 30 s the firmware waits for MCUmgr's reply
+    /// (`DFU_REPLY_SECONDS` in dfu.c), so that the app is still waiting when
+    /// the device reports that MCUmgr did not reply.
+    static let mcuMgrTimeout: Duration = .seconds(40)
+
+    public nonisolated let peripheral: any BlePeripheral
     private let link: SecureLink
     private let commandTimeout: Duration
     private let gate = AsyncGate()
@@ -144,6 +153,16 @@ public actor VerdigrisPeripheral {
         _ = try await invoke(request, expecting: .ack)
     }
 
+    /// Sends one MCUmgr frame (an SMP header and its CBOR body) and returns
+    /// the frame MCUmgr on the device replies with. Needs a high privilege
+    /// session.
+    public func mcuMgr(frame: Data) async throws -> Data {
+        precondition(frame.count <= Self.maxMcuMgrFrame, "An MCUmgr frame is at most \(Self.maxMcuMgrFrame) bytes.")
+        var request = Verdigris_Request()
+        request.mcumgr.frame = frame
+        return try await invoke(request, expecting: .mcumgr, timeout: Self.mcuMgrTimeout).mcumgr.frame
+    }
+
     /// Closes the link and the peripheral, disconnecting first if connected.
     public func close() async {
         if closed {
@@ -207,7 +226,7 @@ public actor VerdigrisPeripheral {
 extension Verdigris_Response.OneOf_Result {
     /// The case without its payload, for comparison with the expected result.
     enum Case: Equatable {
-        case echo, sqrt, fib, time, name, ack, led
+        case echo, sqrt, fib, time, name, ack, led, mcumgr
     }
 
     var caseValue: Case {
@@ -219,6 +238,7 @@ extension Verdigris_Response.OneOf_Result {
         case .name: .name
         case .ack: .ack
         case .led: .led
+        case .mcumgr: .mcumgr
         }
     }
 }

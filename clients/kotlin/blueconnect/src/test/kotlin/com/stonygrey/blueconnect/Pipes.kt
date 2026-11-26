@@ -48,11 +48,13 @@ class ScriptedPipe : BlePeripheral {
 
     override suspend fun write(bytes: ByteArray) {
         synchronized(writtenItems) {
-            if (failAt == writtenItems.size) {
-                failAt = null
-                throw BleTransportException("scripted write failure")
+            for (value in attValues(bytes, mtu)) {
+                if (failAt == writtenItems.size) {
+                    failAt = null
+                    throw BleTransportException("scripted write failure")
+                }
+                writtenItems.add(value)
             }
-            writtenItems.add(bytes)
         }
     }
 
@@ -87,10 +89,16 @@ class LoopbackPipe private constructor(override var mtu: Int) : BlePeripheral {
     override suspend fun read(): ByteArray = inbound.receive()
 
     override suspend fun write(bytes: ByteArray) {
-        peer.inbound.trySend(bytes)
+        for (value in attValues(bytes, mtu)) peer.inbound.trySend(value)
     }
 
     override suspend fun close() {
         inbound.close()
     }
+}
+
+/** The ATT values a peripheral sends the bytes of one write as: each [mtu] bytes long, and the last one shorter. */
+internal fun attValues(bytes: ByteArray, mtu: Int): List<ByteArray> {
+    val size = maxOf(1, mtu)
+    return (bytes.indices step size).map { bytes.copyOfRange(it, minOf(it + size, bytes.size)) }
 }

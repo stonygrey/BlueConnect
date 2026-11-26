@@ -4,7 +4,7 @@
 import BlueConnect
 import Foundation
 
-/// The Loop tab: connect, echo, and disconnect, repeatedly, against the
+/// The soak loop of the Tools tab: connect, echo, and disconnect, repeatedly, against the
 /// selected device, with counts and connect times. It uses the high-tier
 /// pairing, or the low-tier one when there is no high. Each cycle looks the
 /// device up again, so the loop continues across address changes.

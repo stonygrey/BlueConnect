@@ -83,7 +83,7 @@ final class HardwareFlowTests: XCTestCase {
         tapAndExpectToast(app, "serial-read-low", containing: "permissionDenied", timeout: 45)
 
         // Loop: three cycles with no failures.
-        openTab(app, "Loop")
+        openTab(app, "Tools")
         let start = app.descendants(matching: .any).matching(identifier: "loop-start").firstMatch
         waitUntilEnabled(start)
         press(start)

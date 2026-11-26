@@ -74,11 +74,6 @@ export function pairedName(device: PairedDevice): string {
   return device.name ?? BlueConnectConstants.anonymousDeviceName;
 }
 
-/** The tiers the app is paired in, as the label the device list shows. */
-export function pairedAs(device: PairedDevice): string {
-  return device.low && device.high ? 'paired: low + high' : device.low ? 'paired: low' : 'paired: high';
-}
-
 /** The JSON form of a paired device: byte strings are base64. */
 interface StoredPairing {
   origin: string;

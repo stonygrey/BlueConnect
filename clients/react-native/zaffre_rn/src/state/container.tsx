@@ -10,6 +10,7 @@ import { PairingRepository, type PairedDevice } from '../data/pairingRepository'
 import { SelectedDevice } from '../data/selectedDevice';
 import { CommandRunner } from '../domain/commandRunner';
 import { DeviceActions } from '../domain/deviceActions';
+import { FirmwareUpdate } from '../domain/firmwareUpdate';
 import { SoakLoop } from '../domain/soakLoop';
 import { Toasts } from '../domain/toasts';
 import { ScanModel } from '../ui/scanModel';
@@ -22,6 +23,7 @@ export interface AppContainer {
   readonly toasts: Toasts;
   readonly commands: CommandRunner;
   readonly loop: SoakLoop;
+  readonly update: FirmwareUpdate;
   readonly actions: DeviceActions;
   readonly scan: ScanModel;
 }
@@ -39,9 +41,10 @@ export function createContainer(): AppContainer {
   const toasts = new Toasts();
   const commands = new CommandRunner(scanner, defaultOptions, pairings, selected, toasts);
   const loop = new SoakLoop(scanner, defaultOptions, pairings, selected);
+  const update = new FirmwareUpdate(scanner, defaultOptions, pairings, selected, commands);
   const actions = new DeviceActions(selected, pairings, commands, loop, toasts);
   const scan = new ScanModel(scanner, selected);
-  return { scanner, selected, pairings, toasts, commands, loop, actions, scan };
+  return { scanner, selected, pairings, toasts, commands, loop, update, actions, scan };
 }
 
 const AppContext = createContext<AppContainer | null>(null);

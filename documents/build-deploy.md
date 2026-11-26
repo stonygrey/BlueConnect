@@ -57,6 +57,38 @@ The default board is the
 nRF52840-DK. Pass `--pristine` when switching kits. `SNR=<serial>`
 selects a J-Link when more than one is attached.
 
+## Firmware signing and update
+
+The build has two images: MCUboot, and the firmware signed for it.
+`lib/build-firmware` creates the Ed25519 signing key
+`lib/firmware-signing.key` at the first build. The file is a credential
+and is not committed. Every kit that should accept the same updates
+needs firmware signed with the same key.
+
+The nRF54L15 keeps the public half of the key in its Key Management
+Unit. Write it once for each kit, before the first flash:
+
+```bash
+lib/provision-signing-key
+```
+
+The key is written locked. Replacing it needs a full chip erase
+(`nrfutil device recover`), which also removes the pairings and keys.
+The nRF52840 needs no such step.
+
+`firmware/noise/VERSION` is the version `lib/flash-firmware` writes.
+MCUboot installs an update only if its version is higher than the
+installed one, so an image to send over the air is built with a version
+of its own:
+
+```bash
+lib/build-update-image 1.0.1          # prints the path of the image
+```
+
+The image is the file a client's firmware update card takes. `lib/flash-firmware`
+writes over J-Link and is not subject to the version check, so the same
+update image can be sent again after each flash.
+
 ## Buttons and LEDs
 
 Numbers in the apps and in these documents follow the nRF54L15-DK

@@ -30,7 +30,7 @@ void main() {
     await waitFor(tester, find.byKey(const ValueKey('tab-devices')), const Duration(seconds: 60));
     await tester.tap(find.byKey(const ValueKey('tab-devices')));
     await pump(tester);
-    final pairedRow = find.textContaining('paired: ');
+    final pairedRow = find.byWidgetPredicate((w) => w is Icon && (w.semanticLabel ?? '').startsWith('paired: '));
     for (var i = 0; i < 40 && pairedRow.evaluate().isEmpty; i++) {
       await pump(tester);
     }
@@ -86,7 +86,7 @@ void main() {
     await tapAndExpectToast(tester, 'serial-read-low', 'STATUS_PERMISSION_DENIED');
 
     // Loop: three cycles with no failures.
-    await tester.tap(find.byKey(const ValueKey('tab-loop')));
+    await tester.tap(find.byKey(const ValueKey('tab-tools')));
     await pump(tester);
     await waitEnabled(tester, 'loop-start');
     await tapKey(tester, 'loop-start');

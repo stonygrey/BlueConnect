@@ -56,24 +56,28 @@ class SegmentLink(
             var seq = Random.nextInt(SegmentHeader.SEQ_MODULUS)
             var offset = 0
             var first = true
+            // The segments are joined and written in one call. Each segment
+            // but the last is one ATT value long, so the peripheral sends the
+            // bytes as these segments, and acknowledges the last one.
+            val segments = ByteArrayOutputStream(message.size + message.size / maxOf(1, cap) + 1)
+            do {
+                val n = minOf(cap, message.size - offset)
+                var flags = 0
+                if (first) flags = flags or SegmentHeader.START
+                if (offset + n == message.size) flags = flags or SegmentHeader.END
+                val segment = ByteArray(1 + n)
+                segment[0] = SegmentHeader.pack(seq, flags).toByte()
+                message.copyInto(segment, 1, offset, offset + n)
+                IoLog.info(IoLog.segment("write", seq, flags, segment))
+                segments.write(segment)
+                offset += n
+                first = false
+                seq = (seq + 1) % SegmentHeader.SEQ_MODULUS
+            } while (offset < message.size)
             try {
-                do {
-                    val n = minOf(cap, message.size - offset)
-                    val last = offset + n == message.size
-                    var flags = 0
-                    if (first) flags = flags or SegmentHeader.START
-                    if (last) flags = flags or SegmentHeader.END
-                    val segment = ByteArray(1 + n)
-                    segment[0] = SegmentHeader.pack(seq, flags).toByte()
-                    message.copyInto(segment, 1, offset, offset + n)
-                    IoLog.info(IoLog.segment("write", seq, flags, segment))
-                    peripheral.write(segment)
-                    offset += n
-                    first = false
-                    seq = (seq + 1) % SegmentHeader.SEQ_MODULUS
-                } while (offset < message.size)
+                peripheral.write(segments.toByteArray())
             } catch (e: Throwable) {
-                val abortSeq = (seq + 1) % SegmentHeader.SEQ_MODULUS
+                val abortSeq = seq
                 withContext(NonCancellable) {
                     withTimeoutOrNull(ABORT_WRITE_TIMEOUT) { runCatching { sendAbort(abortSeq) } }
                 }

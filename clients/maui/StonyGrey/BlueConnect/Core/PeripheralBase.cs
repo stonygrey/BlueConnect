@@ -206,11 +206,14 @@ public abstract class PeripheralBase : IPeripheral
         }
 
         var payload = bytes as byte[] ?? bytes.ToArray();
-        var mtu = Math.Max(1, MTU);
-        for (var offset = 0; offset < payload.Length; offset += mtu)
+        var sent = 0;
+        foreach (var chunk in AttValues.Split(payload, MTU))
         {
-            var chunk = payload.AsSpan(offset, Math.Min(mtu, payload.Length - offset)).ToArray();
-            await WriteChunk(chunk, cancellationToken).ConfigureAwait(false);
+            // Only the last value of a call is acknowledged. The device
+            // confirms it after it has taken the values before it, so the
+            // call is paced as a whole and not one value at a time.
+            sent += chunk.Length;
+            await WriteChunk(chunk, acknowledged: sent == payload.Length, cancellationToken).ConfigureAwait(false);
         }
 
         Touch();
@@ -284,7 +287,7 @@ public abstract class PeripheralBase : IPeripheral
     protected abstract Task DisconnectCore(CancellationToken cancellationToken);
 
     /// <summary>Write one MTU-sized chunk to the NUS RX characteristic with response.</summary>
-    protected abstract Task WriteChunk(byte[] chunk, CancellationToken cancellationToken);
+    protected abstract Task WriteChunk(byte[] chunk, bool acknowledged, CancellationToken cancellationToken);
 
     /// <summary>Synchronously cancel any in-flight connect/link without waiting for confirmation.</summary>
     protected abstract void AbortConnect();

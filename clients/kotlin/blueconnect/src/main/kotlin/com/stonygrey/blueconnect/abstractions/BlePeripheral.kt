@@ -27,6 +27,12 @@ interface BlePeripheral {
     /** The next received ATT value. Cancellable. */
     suspend fun read(): ByteArray
 
+    /**
+     * Sends the bytes as ATT values of [mtu] bytes, the last one shorter when
+     * the bytes do not divide evenly, in order. The call returns when the
+     * device has acknowledged the last value. The values before it are sent
+     * without acknowledgement, so several go in one connection event.
+     */
     suspend fun write(bytes: ByteArray)
 
     /** Connection state changes, hot. */

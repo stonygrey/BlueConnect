@@ -5,6 +5,7 @@ package com.stonygrey.zaffre
 
 import android.Manifest
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -62,7 +63,7 @@ class HardwareFlowTest {
         // serial number.
         waitForTag("tab-devices", 60_000)
         rule.onNodeWithTag("tab-devices").performClick()
-        val pairedRow = hasTestTag("device-row") and hasText("paired: ", substring = true)
+        val pairedRow = hasTestTag("device-row") and hasContentDescription("paired: ", substring = true)
         if (runCatching { rule.waitUntil(15_000) { nodes(pairedRow).isNotEmpty() } }.isSuccess) {
             rule.onAllNodes(pairedRow).onFirst().performClick()
             // Selecting a row opens the Noise tab. The tiers the app holds
@@ -110,7 +111,7 @@ class HardwareFlowTest {
         clickAndExpectToast("serial-read-low", "STATUS_PERMISSION_DENIED")
 
         // Loop: three cycles with no failures.
-        rule.onNodeWithTag("tab-loop").performClick()
+        rule.onNodeWithTag("tab-tools").performClick()
         waitEnabled("loop-start")
         rule.onNodeWithTag("loop-start").performClick()
         rule.waitUntil(180_000) { (textOf("loop-tests").toIntOrNull() ?: 0) >= 3 }

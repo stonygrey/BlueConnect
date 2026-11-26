@@ -45,7 +45,9 @@ final class ScriptedPipe: BlePeripheral, @unchecked Sendable {
     }
 
     func write(_ bytes: Data) async throws {
-        try record(bytes)
+        for value in attValues(bytes, mtu: mtu) {
+            try record(value)
+        }
     }
 
     private func record(_ bytes: Data) throws {
@@ -95,7 +97,9 @@ final class LoopbackPipe: BlePeripheral, @unchecked Sendable {
     }
 
     func write(_ bytes: Data) async throws {
-        peer!.inbound.push(bytes)
+        for value in attValues(bytes, mtu: mtu) {
+            peer!.inbound.push(value)
+        }
     }
 
     func states() -> AsyncStream<ConnectionState> {
@@ -109,4 +113,13 @@ final class LoopbackPipe: BlePeripheral, @unchecked Sendable {
 
 func payload(_ length: Int) -> Data {
     Data((0..<length).map { UInt8(truncatingIfNeeded: $0) })
+}
+
+/// The ATT values a peripheral sends the bytes of one write as: each `mtu`
+/// bytes long, and the last one shorter.
+func attValues(_ bytes: Data, mtu: Int) -> [Data] {
+    let size = max(1, mtu)
+    return stride(from: bytes.startIndex, to: bytes.endIndex, by: size).map {
+        bytes.subdata(in: $0..<min($0 + size, bytes.endIndex))
+    }
 }

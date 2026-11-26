@@ -15,7 +15,7 @@ import '../domain/soak_loop.dart';
 import '../domain/toasts.dart';
 
 /// The five tabs, in the order they are shown.
-enum AppTab { devices, noise, high, low, loop }
+enum AppTab { devices, noise, high, low, tools }
 
 /// The Devices tab and the open tab. The device list is sampled from the
 /// scanner every 500 ms. Devices that advertise a serial number come first,
@@ -34,6 +34,14 @@ final class ScanViewModel extends ChangeNotifier {
     tab = value;
     notifyListeners();
   }
+
+  /// True when the device's advertised token for the slot (0 for low, 1 for
+  /// high) verifies under this app's token key for that device and slot. Only
+  /// a device that has this app's key pinned in the slot can produce the
+  /// token. The pairing stored in the app is not consulted, so a slot that was
+  /// cleared or taken by another client is not marked.
+  bool verifies(Advertisement device, int slot) => _scanner.identityKeys
+      .any((key) => key.deviceId == device.id && key.slot == slot && key.matches(device.identityTokens));
 
   /// The app opens on the commands of the paired device it last worked with.
   /// With no such device it stays on the device list.
@@ -153,7 +161,7 @@ final class NoiseViewModel extends ChangeNotifier {
   String _randomSerial() => (1 + _random.nextInt(65535)).toString();
 }
 
-/// The Loop tab.
+/// The soak loop card of the Tools tab.
 final class LoopViewModel extends ChangeNotifier {
   LoopViewModel(this.selected, this.loop);
 

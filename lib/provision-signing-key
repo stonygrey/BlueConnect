@@ -1,0 +1,52 @@
+#!/bin/bash
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+# Writes the public half of lib/firmware-signing.key into the Key Management
+# Unit of the attached nRF54L15 over its onboard J-Link. MCUboot on that chip
+# verifies each image against the key stored there. Run it once for each kit,
+# before the first lib/flash-firmware. The nRF52840 needs no such step,
+# because its MCUboot image contains the public key.
+#
+# The key is written locked. Replacing it needs a full chip erase
+# (nrfutil device recover), which also removes the pairings and keys.
+#
+# Usage: lib/provision-signing-key
+#
+# Environment overrides: NCS_VERSION, NCS_ROOT (see lib/build-firmware);
+# SNR to select a specific J-Link by serial number when more than one is
+# attached.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export PATH="$HOME/bin:$PATH"
+
+NCS_VERSION="${NCS_VERSION:-v3.4.0}"
+
+if [[ -z "${NCS_ROOT:-}" ]]; then
+  for candidate in /opt/nordic/ncs "$HOME/ncs"; do
+    if [[ -d "$candidate/$NCS_VERSION" ]]; then
+      NCS_ROOT="$candidate"
+      break
+    fi
+  done
+  NCS_ROOT="${NCS_ROOT:-/opt/nordic/ncs}"
+fi
+
+SIGNING_KEY="$(pwd)/lib/firmware-signing.key"
+WORKSPACE="$NCS_ROOT/$NCS_VERSION"
+
+if [[ ! -f "$SIGNING_KEY" ]]; then
+  echo "No $SIGNING_KEY. lib/build-firmware creates it." >&2
+  exit 1
+fi
+
+SNR_ARG=""
+if [[ -n "${SNR:-}" ]]; then
+  SNR_ARG="--dev-id $SNR"
+fi
+
+nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- bash -c \
+  "cd '$WORKSPACE' && west ncs-provision upload --soc nrf54l15 --keyname BL_PUBKEY \
+     --policy lock --key '$SIGNING_KEY' $SNR_ARG"
+
+echo "provisioned"

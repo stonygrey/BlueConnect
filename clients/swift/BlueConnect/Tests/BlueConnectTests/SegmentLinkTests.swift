@@ -112,8 +112,9 @@ final class SegmentLinkTests: XCTestCase {
         XCTAssertTrue(SegmentHeader.has(written[0][0], SegmentHeader.start))
         XCTAssertTrue(SegmentHeader.has(written[1][0], SegmentHeader.abort))
         let startSeq = SegmentHeader.seq(written[0][0])
-        // The failed segment used startSeq+1; the abort occupies the next slot.
-        XCTAssertEqual(SegmentHeader.seq(written[1][0]), (startSeq + 2) % SegmentHeader.seqModulus)
+        // 40 bytes at this MTU are three segments. The abort takes the
+        // sequence number after the last of them.
+        XCTAssertEqual(SegmentHeader.seq(written[1][0]), (startSeq + 3) % SegmentHeader.seqModulus)
     }
 
     func testReadEmptyPduIsMalformed() async throws {

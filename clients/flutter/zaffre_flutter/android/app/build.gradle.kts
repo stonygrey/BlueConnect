@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.stonygrey.zaffre_flutter"
-    compileSdk = flutter.compileSdkVersion
+    // Nordic's mcumgr-core, which the blueconnect_dfu plugin depends on, must
+    // be compiled against API 37. Flutter's own default is lower.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

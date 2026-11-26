@@ -58,6 +58,16 @@ class VerdigrisPeripheral(
          * when the device answers at the end of the window.
          */
         val PAIR_TIMEOUT: Duration = 40.seconds
+
+        /** The longest MCUmgr frame the device accepts or returns (`DFU_FRAME_MAX` in dfu.h). */
+        const val MAX_MCUMGR_FRAME = 2048
+
+        /**
+         * Longer than the 30 s the firmware waits for MCUmgr's reply (`DFU_REPLY_SECONDS` in
+         * dfu.c), so that the app is still waiting when the device reports that MCUmgr did not
+         * reply.
+         */
+        val MCUMGR_TIMEOUT: Duration = 40.seconds
     }
 
     private val link = SecureLink(peripheral, MAX_FRAME, security)
@@ -113,6 +123,19 @@ class VerdigrisPeripheral(
 
     suspend fun enroll(clientPublicKey: ByteArray) {
         invoke(request { enroll = Verdigris.EnrollRequest.newBuilder().setClientPublicKey(ByteString.copyFrom(clientPublicKey)).build() }, Verdigris.Response.ResultCase.ACK)
+    }
+
+    /**
+     * Sends one MCUmgr frame (an SMP header and its CBOR body) and returns the frame MCUmgr on
+     * the device replies with. Needs a high privilege session.
+     */
+    suspend fun mcuMgr(frame: ByteArray): ByteArray {
+        require(frame.size <= MAX_MCUMGR_FRAME) { "An MCUmgr frame is at most $MAX_MCUMGR_FRAME bytes." }
+        return invoke(
+            request { mcumgr = Verdigris.McuMgrRequest.newBuilder().setFrame(ByteString.copyFrom(frame)).build() },
+            Verdigris.Response.ResultCase.MCUMGR,
+            MCUMGR_TIMEOUT,
+        ).mcumgr.frame.toByteArray()
     }
 
     /** Closes the link and the peripheral, disconnecting first if connected. */

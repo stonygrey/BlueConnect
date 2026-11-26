@@ -4752,6 +4752,514 @@ public final class Verdigris {
     }
   }
 
+  public interface McuMgrRequestOrBuilder extends
+      // @@protoc_insertion_point(interface_extends:verdigris.McuMgrRequest)
+      com.google.protobuf.MessageLiteOrBuilder {
+
+    /**
+     * <code>bytes frame = 1;</code>
+     * @return The frame.
+     */
+    com.google.protobuf.ByteString getFrame();
+  }
+  /**
+   * <pre>
+   * One MCUmgr frame in each direction: an SMP header and its CBOR body. The
+   * device passes the request to Zephyr's MCUmgr and returns MCUmgr's reply.
+   * MCUmgr serves the image and OS groups, which is how a firmware update is
+   * sent, started, and confirmed. High privilege.
+   * </pre>
+   *
+   * Protobuf type {@code verdigris.McuMgrRequest}
+   */
+  public  static final class McuMgrRequest extends
+      com.google.protobuf.GeneratedMessageLite<
+          McuMgrRequest, McuMgrRequest.Builder> implements
+      // @@protoc_insertion_point(message_implements:verdigris.McuMgrRequest)
+      McuMgrRequestOrBuilder {
+    private McuMgrRequest() {
+      frame_ = com.google.protobuf.ByteString.EMPTY;
+    }
+    public static final int FRAME_FIELD_NUMBER = 1;
+    private com.google.protobuf.ByteString frame_;
+    /**
+     * <code>bytes frame = 1;</code>
+     * @return The frame.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString getFrame() {
+      return frame_;
+    }
+    /**
+     * <code>bytes frame = 1;</code>
+     * @param value The frame to set.
+     */
+    private void setFrame(com.google.protobuf.ByteString value) {
+      java.util.Objects.requireNonNull(value);
+  
+      frame_ = value;
+    }
+    /**
+     * <code>bytes frame = 1;</code>
+     */
+    private void clearFrame() {
+
+      frame_ = getDefaultInstance().getFrame();
+    }
+
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        java.nio.ByteBuffer data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        java.nio.ByteBuffer data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        com.google.protobuf.ByteString data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        com.google.protobuf.ByteString data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(byte[] data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        byte[] data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static verdigris.Verdigris.McuMgrRequest parseDelimitedFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input);
+    }
+
+    public static verdigris.Verdigris.McuMgrRequest parseDelimitedFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        com.google.protobuf.CodedInputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static verdigris.Verdigris.McuMgrRequest parseFrom(
+        com.google.protobuf.CodedInputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static Builder newBuilder() {
+      return (Builder) DEFAULT_INSTANCE.createBuilder();
+    }
+    public static Builder newBuilder(verdigris.Verdigris.McuMgrRequest prototype) {
+      return DEFAULT_INSTANCE.createBuilder(prototype);
+    }
+
+    /**
+     * <pre>
+     * One MCUmgr frame in each direction: an SMP header and its CBOR body. The
+     * device passes the request to Zephyr's MCUmgr and returns MCUmgr's reply.
+     * MCUmgr serves the image and OS groups, which is how a firmware update is
+     * sent, started, and confirmed. High privilege.
+     * </pre>
+     *
+     * Protobuf type {@code verdigris.McuMgrRequest}
+     */
+    public static final class Builder extends
+        com.google.protobuf.GeneratedMessageLite.Builder<
+          verdigris.Verdigris.McuMgrRequest, Builder> implements
+        // @@protoc_insertion_point(builder_implements:verdigris.McuMgrRequest)
+        verdigris.Verdigris.McuMgrRequestOrBuilder {
+      // Construct using verdigris.Verdigris.McuMgrRequest.newBuilder()
+      private Builder() {
+        super(DEFAULT_INSTANCE);
+      }
+
+
+      /**
+       * <code>bytes frame = 1;</code>
+       * @return The frame.
+       */
+      @java.lang.Override
+      public com.google.protobuf.ByteString getFrame() {
+        return instance.getFrame();
+      }
+      /**
+       * <code>bytes frame = 1;</code>
+       * @param value The frame to set.
+       * @return This builder for chaining.
+       */
+      public Builder setFrame(com.google.protobuf.ByteString value) {
+        copyOnWrite();
+        instance.setFrame(value);
+        return this;
+      }
+      /**
+       * <code>bytes frame = 1;</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearFrame() {
+        copyOnWrite();
+        instance.clearFrame();
+        return this;
+      }
+
+      // @@protoc_insertion_point(builder_scope:verdigris.McuMgrRequest)
+    }
+    @java.lang.Override
+    @java.lang.SuppressWarnings({"ThrowNull"})
+    protected final java.lang.Object dynamicMethod(
+        com.google.protobuf.GeneratedMessageLite.MethodToInvoke method,
+        java.lang.Object arg0, java.lang.Object arg1) {
+      switch (method) {
+        case NEW_MUTABLE_INSTANCE: {
+          return new verdigris.Verdigris.McuMgrRequest();
+        }
+        case NEW_BUILDER: {
+          return new Builder();
+        }
+        case BUILD_MESSAGE_INFO: {
+            java.lang.Object[] objects = new java.lang.Object[] {
+              "frame_",
+            };
+            java.lang.String info =
+                "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\n";
+            return newMessageInfo(DEFAULT_INSTANCE, info, objects);
+        }
+        case GET_DEFAULT_INSTANCE: {
+          return DEFAULT_INSTANCE;
+        }
+        case GET_PARSER: {
+          com.google.protobuf.Parser<verdigris.Verdigris.McuMgrRequest> parser = PARSER;
+          if (parser == null) {
+            synchronized (verdigris.Verdigris.McuMgrRequest.class) {
+              parser = PARSER;
+              if (parser == null) {
+                parser =
+                    new DefaultInstanceBasedParser<verdigris.Verdigris.McuMgrRequest>(
+                        DEFAULT_INSTANCE);
+                PARSER = parser;
+              }
+            }
+          }
+          return parser;
+        }
+        case GET_MEMOIZED_IS_INITIALIZED: {
+          return (byte) 1;
+        }
+        // SET_MEMOIZED_IS_INITIALIZED is never called for this message.
+        // So it can do anything. Combine with default case for smaller codegen.
+        case SET_MEMOIZED_IS_INITIALIZED:
+      }
+      // Should never happen. Generates tight code to throw an exception.
+      throw null;
+    }
+
+
+    // @@protoc_insertion_point(class_scope:verdigris.McuMgrRequest)
+    private static final verdigris.Verdigris.McuMgrRequest DEFAULT_INSTANCE;
+    static {
+      McuMgrRequest defaultInstance = new McuMgrRequest();
+      // New instances are implicitly immutable so no need to make
+      // immutable.
+      DEFAULT_INSTANCE = defaultInstance;
+      com.google.protobuf.GeneratedMessageLite.registerDefaultInstance(
+        McuMgrRequest.class, defaultInstance);
+    }
+
+    public static verdigris.Verdigris.McuMgrRequest getDefaultInstance() {
+      return DEFAULT_INSTANCE;
+    }
+
+    private static volatile com.google.protobuf.Parser<McuMgrRequest> PARSER;
+
+    public static com.google.protobuf.Parser<McuMgrRequest> parser() {
+      return DEFAULT_INSTANCE.getParserForType();
+    }
+  }
+
+  public interface McuMgrResponseOrBuilder extends
+      // @@protoc_insertion_point(interface_extends:verdigris.McuMgrResponse)
+      com.google.protobuf.MessageLiteOrBuilder {
+
+    /**
+     * <code>bytes frame = 1;</code>
+     * @return The frame.
+     */
+    com.google.protobuf.ByteString getFrame();
+  }
+  /**
+   * Protobuf type {@code verdigris.McuMgrResponse}
+   */
+  public  static final class McuMgrResponse extends
+      com.google.protobuf.GeneratedMessageLite<
+          McuMgrResponse, McuMgrResponse.Builder> implements
+      // @@protoc_insertion_point(message_implements:verdigris.McuMgrResponse)
+      McuMgrResponseOrBuilder {
+    private McuMgrResponse() {
+      frame_ = com.google.protobuf.ByteString.EMPTY;
+    }
+    public static final int FRAME_FIELD_NUMBER = 1;
+    private com.google.protobuf.ByteString frame_;
+    /**
+     * <code>bytes frame = 1;</code>
+     * @return The frame.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString getFrame() {
+      return frame_;
+    }
+    /**
+     * <code>bytes frame = 1;</code>
+     * @param value The frame to set.
+     */
+    private void setFrame(com.google.protobuf.ByteString value) {
+      java.util.Objects.requireNonNull(value);
+  
+      frame_ = value;
+    }
+    /**
+     * <code>bytes frame = 1;</code>
+     */
+    private void clearFrame() {
+
+      frame_ = getDefaultInstance().getFrame();
+    }
+
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        java.nio.ByteBuffer data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        java.nio.ByteBuffer data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        com.google.protobuf.ByteString data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        com.google.protobuf.ByteString data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(byte[] data)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        byte[] data,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws com.google.protobuf.InvalidProtocolBufferException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, data, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static verdigris.Verdigris.McuMgrResponse parseDelimitedFrom(java.io.InputStream input)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input);
+    }
+
+    public static verdigris.Verdigris.McuMgrResponse parseDelimitedFrom(
+        java.io.InputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return parseDelimitedFrom(DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        com.google.protobuf.CodedInputStream input)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input);
+    }
+    public static verdigris.Verdigris.McuMgrResponse parseFrom(
+        com.google.protobuf.CodedInputStream input,
+        com.google.protobuf.ExtensionRegistryLite extensionRegistry)
+        throws java.io.IOException {
+      return com.google.protobuf.GeneratedMessageLite.parseFrom(
+          DEFAULT_INSTANCE, input, extensionRegistry);
+    }
+
+    public static Builder newBuilder() {
+      return (Builder) DEFAULT_INSTANCE.createBuilder();
+    }
+    public static Builder newBuilder(verdigris.Verdigris.McuMgrResponse prototype) {
+      return DEFAULT_INSTANCE.createBuilder(prototype);
+    }
+
+    /**
+     * Protobuf type {@code verdigris.McuMgrResponse}
+     */
+    public static final class Builder extends
+        com.google.protobuf.GeneratedMessageLite.Builder<
+          verdigris.Verdigris.McuMgrResponse, Builder> implements
+        // @@protoc_insertion_point(builder_implements:verdigris.McuMgrResponse)
+        verdigris.Verdigris.McuMgrResponseOrBuilder {
+      // Construct using verdigris.Verdigris.McuMgrResponse.newBuilder()
+      private Builder() {
+        super(DEFAULT_INSTANCE);
+      }
+
+
+      /**
+       * <code>bytes frame = 1;</code>
+       * @return The frame.
+       */
+      @java.lang.Override
+      public com.google.protobuf.ByteString getFrame() {
+        return instance.getFrame();
+      }
+      /**
+       * <code>bytes frame = 1;</code>
+       * @param value The frame to set.
+       * @return This builder for chaining.
+       */
+      public Builder setFrame(com.google.protobuf.ByteString value) {
+        copyOnWrite();
+        instance.setFrame(value);
+        return this;
+      }
+      /**
+       * <code>bytes frame = 1;</code>
+       * @return This builder for chaining.
+       */
+      public Builder clearFrame() {
+        copyOnWrite();
+        instance.clearFrame();
+        return this;
+      }
+
+      // @@protoc_insertion_point(builder_scope:verdigris.McuMgrResponse)
+    }
+    @java.lang.Override
+    @java.lang.SuppressWarnings({"ThrowNull"})
+    protected final java.lang.Object dynamicMethod(
+        com.google.protobuf.GeneratedMessageLite.MethodToInvoke method,
+        java.lang.Object arg0, java.lang.Object arg1) {
+      switch (method) {
+        case NEW_MUTABLE_INSTANCE: {
+          return new verdigris.Verdigris.McuMgrResponse();
+        }
+        case NEW_BUILDER: {
+          return new Builder();
+        }
+        case BUILD_MESSAGE_INFO: {
+            java.lang.Object[] objects = new java.lang.Object[] {
+              "frame_",
+            };
+            java.lang.String info =
+                "\u0000\u0001\u0000\u0000\u0001\u0001\u0001\u0000\u0000\u0000\u0001\n";
+            return newMessageInfo(DEFAULT_INSTANCE, info, objects);
+        }
+        case GET_DEFAULT_INSTANCE: {
+          return DEFAULT_INSTANCE;
+        }
+        case GET_PARSER: {
+          com.google.protobuf.Parser<verdigris.Verdigris.McuMgrResponse> parser = PARSER;
+          if (parser == null) {
+            synchronized (verdigris.Verdigris.McuMgrResponse.class) {
+              parser = PARSER;
+              if (parser == null) {
+                parser =
+                    new DefaultInstanceBasedParser<verdigris.Verdigris.McuMgrResponse>(
+                        DEFAULT_INSTANCE);
+                PARSER = parser;
+              }
+            }
+          }
+          return parser;
+        }
+        case GET_MEMOIZED_IS_INITIALIZED: {
+          return (byte) 1;
+        }
+        // SET_MEMOIZED_IS_INITIALIZED is never called for this message.
+        // So it can do anything. Combine with default case for smaller codegen.
+        case SET_MEMOIZED_IS_INITIALIZED:
+      }
+      // Should never happen. Generates tight code to throw an exception.
+      throw null;
+    }
+
+
+    // @@protoc_insertion_point(class_scope:verdigris.McuMgrResponse)
+    private static final verdigris.Verdigris.McuMgrResponse DEFAULT_INSTANCE;
+    static {
+      McuMgrResponse defaultInstance = new McuMgrResponse();
+      // New instances are implicitly immutable so no need to make
+      // immutable.
+      DEFAULT_INSTANCE = defaultInstance;
+      com.google.protobuf.GeneratedMessageLite.registerDefaultInstance(
+        McuMgrResponse.class, defaultInstance);
+    }
+
+    public static verdigris.Verdigris.McuMgrResponse getDefaultInstance() {
+      return DEFAULT_INSTANCE;
+    }
+
+    private static volatile com.google.protobuf.Parser<McuMgrResponse> PARSER;
+
+    public static com.google.protobuf.Parser<McuMgrResponse> parser() {
+      return DEFAULT_INSTANCE.getParserForType();
+    }
+  }
+
   public interface RequestOrBuilder extends
       // @@protoc_insertion_point(interface_extends:verdigris.Request)
       com.google.protobuf.MessageLiteOrBuilder {
@@ -4894,6 +5402,17 @@ public final class Verdigris {
      */
     verdigris.Verdigris.EnrollRequest getEnroll();
 
+    /**
+     * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+     * @return Whether the mcumgr field is set.
+     */
+    boolean hasMcumgr();
+    /**
+     * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+     * @return The mcumgr.
+     */
+    verdigris.Verdigris.McuMgrRequest getMcumgr();
+
     public verdigris.Verdigris.Request.OpCase getOpCase();
   }
   /**
@@ -4922,6 +5441,7 @@ public final class Verdigris {
       GET_LED(11),
       SET_LED(12),
       ENROLL(13),
+      MCUMGR(14),
       OP_NOT_SET(0);
       private final int value;
       private OpCase(int value) {
@@ -4949,6 +5469,7 @@ public final class Verdigris {
           case 11: return GET_LED;
           case 12: return SET_LED;
           case 13: return ENROLL;
+          case 14: return MCUMGR;
           case 0: return OP_NOT_SET;
           default: return null;
         }
@@ -5591,6 +6112,56 @@ public final class Verdigris {
      */
     private void clearEnroll() {
       if (opCase_ == 13) {
+        opCase_ = 0;
+        op_ = null;
+      }
+    }
+
+    public static final int MCUMGR_FIELD_NUMBER = 14;
+    /**
+     * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+     */
+    @java.lang.Override
+    public boolean hasMcumgr() {
+      return opCase_ == 14;
+    }
+    /**
+     * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+     */
+    @java.lang.Override
+    public verdigris.Verdigris.McuMgrRequest getMcumgr() {
+      if (opCase_ == 14) {
+         return (verdigris.Verdigris.McuMgrRequest) op_;
+      }
+      return verdigris.Verdigris.McuMgrRequest.getDefaultInstance();
+    }
+    /**
+     * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+     */
+    private void setMcumgr(verdigris.Verdigris.McuMgrRequest value) {
+      java.util.Objects.requireNonNull(value);
+      op_ = value;
+      opCase_ = 14;
+    }
+    /**
+     * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+     */
+    private void mergeMcumgr(verdigris.Verdigris.McuMgrRequest value) {
+      java.util.Objects.requireNonNull(value);
+      if (opCase_ == 14 &&
+          op_ != verdigris.Verdigris.McuMgrRequest.getDefaultInstance()) {
+        op_ = verdigris.Verdigris.McuMgrRequest.newBuilder((verdigris.Verdigris.McuMgrRequest) op_)
+            .mergeFrom(value).buildPartial();
+      } else {
+        op_ = value;
+      }
+      opCase_ = 14;
+    }
+    /**
+     * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+     */
+    private void clearMcumgr() {
+      if (opCase_ == 14) {
         opCase_ = 0;
         op_ = null;
       }
@@ -6309,6 +6880,54 @@ public final class Verdigris {
         return this;
       }
 
+      /**
+       * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+       */
+      @java.lang.Override
+      public boolean hasMcumgr() {
+        return instance.hasMcumgr();
+      }
+      /**
+       * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+       */
+      @java.lang.Override
+      public verdigris.Verdigris.McuMgrRequest getMcumgr() {
+        return instance.getMcumgr();
+      }
+      /**
+       * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+       */
+      public Builder setMcumgr(verdigris.Verdigris.McuMgrRequest value) {
+        copyOnWrite();
+        instance.setMcumgr(value);
+        return this;
+      }
+      /**
+       * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+       */
+      public Builder setMcumgr(
+          verdigris.Verdigris.McuMgrRequest.Builder builderForValue) {
+        copyOnWrite();
+        instance.setMcumgr(builderForValue.build());
+        return this;
+      }
+      /**
+       * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+       */
+      public Builder mergeMcumgr(verdigris.Verdigris.McuMgrRequest value) {
+        copyOnWrite();
+        instance.mergeMcumgr(value);
+        return this;
+      }
+      /**
+       * <code>.verdigris.McuMgrRequest mcumgr = 14;</code>
+       */
+      public Builder clearMcumgr() {
+        copyOnWrite();
+        instance.clearMcumgr();
+        return this;
+      }
+
       // @@protoc_insertion_point(builder_scope:verdigris.Request)
     }
     @java.lang.Override
@@ -6340,11 +6959,12 @@ public final class Verdigris {
               verdigris.Verdigris.GetLedRequest.class,
               verdigris.Verdigris.SetLedRequest.class,
               verdigris.Verdigris.EnrollRequest.class,
+              verdigris.Verdigris.McuMgrRequest.class,
             };
             java.lang.String info =
-                "\u0000\r\u0001\u0000\u0001\r\r\u0000\u0000\u0000\u0001\u000b\u0002<\u0000\u0003<" +
-                "\u0000\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000\t<\u0000\n<\u0000" +
-                "\u000b<\u0000\f<\u0000\r<\u0000";
+                "\u0000\u000e\u0001\u0000\u0001\u000e\u000e\u0000\u0000\u0000\u0001\u000b\u0002<\u0000" +
+                "\u0003<\u0000\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000\t<\u0000" +
+                "\n<\u0000\u000b<\u0000\f<\u0000\r<\u0000\u000e<\u0000";
             return newMessageInfo(DEFAULT_INSTANCE, info, objects);
         }
         case GET_DEFAULT_INSTANCE: {
@@ -6509,6 +7129,17 @@ public final class Verdigris {
      */
     verdigris.Verdigris.LedResponse getLed();
 
+    /**
+     * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+     * @return Whether the mcumgr field is set.
+     */
+    boolean hasMcumgr();
+    /**
+     * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+     * @return The mcumgr.
+     */
+    verdigris.Verdigris.McuMgrResponse getMcumgr();
+
     public verdigris.Verdigris.Response.ResultCase getResultCase();
   }
   /**
@@ -6533,6 +7164,7 @@ public final class Verdigris {
       NAME(8),
       ACK(9),
       LED(10),
+      MCUMGR(11),
       RESULT_NOT_SET(0);
       private final int value;
       private ResultCase(int value) {
@@ -6555,6 +7187,7 @@ public final class Verdigris {
           case 8: return NAME;
           case 9: return ACK;
           case 10: return LED;
+          case 11: return MCUMGR;
           case 0: return RESULT_NOT_SET;
           default: return null;
         }
@@ -7037,6 +7670,56 @@ public final class Verdigris {
      */
     private void clearLed() {
       if (resultCase_ == 10) {
+        resultCase_ = 0;
+        result_ = null;
+      }
+    }
+
+    public static final int MCUMGR_FIELD_NUMBER = 11;
+    /**
+     * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+     */
+    @java.lang.Override
+    public boolean hasMcumgr() {
+      return resultCase_ == 11;
+    }
+    /**
+     * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+     */
+    @java.lang.Override
+    public verdigris.Verdigris.McuMgrResponse getMcumgr() {
+      if (resultCase_ == 11) {
+         return (verdigris.Verdigris.McuMgrResponse) result_;
+      }
+      return verdigris.Verdigris.McuMgrResponse.getDefaultInstance();
+    }
+    /**
+     * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+     */
+    private void setMcumgr(verdigris.Verdigris.McuMgrResponse value) {
+      java.util.Objects.requireNonNull(value);
+      result_ = value;
+      resultCase_ = 11;
+    }
+    /**
+     * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+     */
+    private void mergeMcumgr(verdigris.Verdigris.McuMgrResponse value) {
+      java.util.Objects.requireNonNull(value);
+      if (resultCase_ == 11 &&
+          result_ != verdigris.Verdigris.McuMgrResponse.getDefaultInstance()) {
+        result_ = verdigris.Verdigris.McuMgrResponse.newBuilder((verdigris.Verdigris.McuMgrResponse) result_)
+            .mergeFrom(value).buildPartial();
+      } else {
+        result_ = value;
+      }
+      resultCase_ = 11;
+    }
+    /**
+     * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+     */
+    private void clearMcumgr() {
+      if (resultCase_ == 11) {
         resultCase_ = 0;
         result_ = null;
       }
@@ -7611,6 +8294,54 @@ public final class Verdigris {
         return this;
       }
 
+      /**
+       * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+       */
+      @java.lang.Override
+      public boolean hasMcumgr() {
+        return instance.hasMcumgr();
+      }
+      /**
+       * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+       */
+      @java.lang.Override
+      public verdigris.Verdigris.McuMgrResponse getMcumgr() {
+        return instance.getMcumgr();
+      }
+      /**
+       * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+       */
+      public Builder setMcumgr(verdigris.Verdigris.McuMgrResponse value) {
+        copyOnWrite();
+        instance.setMcumgr(value);
+        return this;
+      }
+      /**
+       * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+       */
+      public Builder setMcumgr(
+          verdigris.Verdigris.McuMgrResponse.Builder builderForValue) {
+        copyOnWrite();
+        instance.setMcumgr(builderForValue.build());
+        return this;
+      }
+      /**
+       * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+       */
+      public Builder mergeMcumgr(verdigris.Verdigris.McuMgrResponse value) {
+        copyOnWrite();
+        instance.mergeMcumgr(value);
+        return this;
+      }
+      /**
+       * <code>.verdigris.McuMgrResponse mcumgr = 11;</code>
+       */
+      public Builder clearMcumgr() {
+        copyOnWrite();
+        instance.clearMcumgr();
+        return this;
+      }
+
       // @@protoc_insertion_point(builder_scope:verdigris.Response)
     }
     @java.lang.Override
@@ -7639,10 +8370,12 @@ public final class Verdigris {
               verdigris.Verdigris.NameResponse.class,
               verdigris.Verdigris.AckResponse.class,
               verdigris.Verdigris.LedResponse.class,
+              verdigris.Verdigris.McuMgrResponse.class,
             };
             java.lang.String info =
-                "\u0000\n\u0001\u0000\u0001\n\n\u0000\u0000\u0000\u0001\u000b\u0002\f\u0003\u0208" +
-                "\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000\t<\u0000\n<\u0000";
+                "\u0000\u000b\u0001\u0000\u0001\u000b\u000b\u0000\u0000\u0000\u0001\u000b\u0002\f" +
+                "\u0003\u0208\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000\t<\u0000" +
+                "\n<\u0000\u000b<\u0000";
             return newMessageInfo(DEFAULT_INSTANCE, info, objects);
         }
         case GET_DEFAULT_INSTANCE: {

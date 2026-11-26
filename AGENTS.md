@@ -23,6 +23,7 @@ session. Start with [README.md](README.md).
 lib/flash-firmware                 # build and flash the attached kit
 lib/device info                    # read the kit's state over USB
 lib/gen-proto --check              # fail if generated protobuf code is stale
+lib/set-version 2.1.0              # write one version to the five client apps
 
 dotnet test tests/BlueConnect.Core.Tests
 (cd clients/swift/BlueConnect && swift test)
@@ -42,8 +43,9 @@ Client builds are in [documents/clients.md](documents/clients.md).
 - After editing `proto/verdigris.proto`, run `lib/gen-proto` and commit
   the generated code.
 - Pin dependency versions exactly.
-- Never commit `lib/noise-ca.key`, a `*.local.*` signing file, or a
-  provisioning QR. Each of them is a credential.
+- Never commit `lib/noise-ca.key`, `lib/firmware-signing.key`, a
+  `*.local.*` signing file, or a provisioning QR. Each of them is a
+  credential.
 - `lib/device clear` and `lib/device wipe` destroy pairings and keys on
   the kit. Ask before running either.
 - Keep documents short. State the design and the commands, and leave UI

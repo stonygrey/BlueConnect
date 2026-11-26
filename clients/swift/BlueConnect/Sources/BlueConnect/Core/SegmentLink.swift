@@ -41,28 +41,32 @@ public actor SegmentLink {
         var seq = Int.random(in: 0..<SegmentHeader.seqModulus)
         var offset = 0
         var first = true
+        // The segments are joined and written in one call. Each segment but
+        // the last is one ATT value long, so the peripheral sends the bytes
+        // as these segments, and acknowledges the last one.
+        var segments = Data(capacity: message.count + message.count / max(1, cap) + 1)
+        repeat {
+            let n = min(cap, message.count - offset)
+            var flags: UInt8 = 0
+            if first { flags |= SegmentHeader.start }
+            if offset + n == message.count { flags |= SegmentHeader.end }
+            var segment = Data(capacity: 1 + n)
+            segment.append(SegmentHeader.pack(seq: seq, flags: flags))
+            if n > 0 {
+                segment.append(message.subdata(in: (message.startIndex + offset)..<(message.startIndex + offset + n)))
+            }
+            IoLog.logger.info("\(IoLog.segment("write", seq: seq, flags: flags, bytes: segment), privacy: .public)")
+            segments.append(segment)
+            offset += n
+            first = false
+            seq = (seq + 1) % SegmentHeader.seqModulus
+        } while offset < message.count
         do {
-            repeat {
-                let n = min(cap, message.count - offset)
-                let last = offset + n == message.count
-                var flags: UInt8 = 0
-                if first { flags |= SegmentHeader.start }
-                if last { flags |= SegmentHeader.end }
-                var segment = Data(capacity: 1 + n)
-                segment.append(SegmentHeader.pack(seq: seq, flags: flags))
-                if n > 0 {
-                    segment.append(message.subdata(in: (message.startIndex + offset)..<(message.startIndex + offset + n)))
-                }
-                IoLog.logger.info("\(IoLog.segment("write", seq: seq, flags: flags, bytes: segment), privacy: .public)")
-                try await peripheral.write(segment)
-                offset += n
-                first = false
-                seq = (seq + 1) % SegmentHeader.seqModulus
-            } while offset < message.count
+            try await peripheral.write(segments)
         } catch {
             // The caller's task may already be cancelled; the abort runs in a
             // task of its own so that it is attempted regardless, bounded in time.
-            let abortSeq = (seq + 1) % SegmentHeader.seqModulus
+            let abortSeq = seq
             let peripheral = self.peripheral
             await Task {
                 try? await withTimeout(SegmentLink.abortWriteTimeout) {

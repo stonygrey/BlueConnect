@@ -18,7 +18,7 @@ namespace StonyGrey.BlueConnect.Droid;
 /// connect time. The GATT flow is connect, request MTU, discover services, and
 /// subscribe to TX notifications.
 /// </summary>
-public class Peripheral : PeripheralBase
+public class Peripheral : PeripheralBase, IThroughputControl
 {
     private static readonly JavaUuid ClientCharacteristicConfigUuid = JavaUuid.FromString("00002902-0000-1000-8000-00805f9b34fb")!;
 
@@ -140,17 +140,31 @@ public class Peripheral : PeripheralBase
         }
     }
 
-    protected override async Task WriteChunk(byte[] chunk, CancellationToken cancellationToken)
+    /// <summary>
+    /// Android grants a 7.5 to 15 ms connection interval on this request and
+    /// keeps 30 to 50 ms without it.
+    /// </summary>
+    public Task RequestHighThroughput(CancellationToken cancellationToken = default)
+    {
+        _gatt?.RequestConnectionPriority(GattConnectionPriority.High);
+        return Task.CompletedTask;
+    }
+
+    protected override async Task WriteChunk(byte[] chunk, bool acknowledged, CancellationToken cancellationToken)
     {
         if (_gatt is not { } gatt || _rx is not { } rx)
         {
             throw new InvalidOperationException("Peripheral is not connected.");
         }
 
+        // Android calls OnCharacteristicWrite for both write types: after the
+        // device's response for the default type, and once the value has been
+        // handed to the controller for the other.
+        var type = acknowledged ? GattWriteType.Default : GattWriteType.NoResponse;
         _writeTcs = NewTcs();
         if (OperatingSystem.IsAndroidVersionAtLeast(33))
         {
-            if (gatt.WriteCharacteristic(rx, chunk, (int)GattWriteType.Default) != (int)CurrentBluetoothStatusCodes.Success)
+            if (gatt.WriteCharacteristic(rx, chunk, (int)type) != (int)CurrentBluetoothStatusCodes.Success)
             {
                 throw new BleTransportException("Write to RX failed to start.");
             }
@@ -159,7 +173,7 @@ public class Peripheral : PeripheralBase
         {
 #pragma warning disable CA1422 // legacy path for API < 33
             rx.SetValue(chunk);
-            rx.WriteType = GattWriteType.Default;
+            rx.WriteType = type;
             if (!gatt.WriteCharacteristic(rx))
             {
                 throw new BleTransportException("Write to RX failed to start.");

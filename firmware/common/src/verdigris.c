@@ -9,6 +9,7 @@
 #include "verdigris.h"
 #include "segment.h"
 #include "link_iface.h"
+#include "dfu.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -18,6 +19,7 @@
 #include <zephyr/logging/log.h>
 
 #include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/uuid.h>
 
@@ -92,6 +94,7 @@ static void notify_value(struct bt_conn *conn, const uint8_t *data, size_t len)
 void verdigris_init(void)
 {
 	segment_init(notify_value);
+	dfu_init();
 }
 
 void verdigris_rx(struct bt_conn *conn, const uint8_t *data, uint16_t len)
@@ -344,6 +347,40 @@ static void handle_request(struct bt_conn *conn, const uint8_t *frame, size_t le
 		rsp.which_result = verdigris_Response_led_tag;
 		rsp.result.led.on = app_led;
 		break;
+
+	case verdigris_Request_mcumgr_tag: {
+		size_t frame_len = 0;
+
+		switch (dfu_exchange(req.op.mcumgr.frame.bytes, req.op.mcumgr.frame.size,
+				     rsp.result.mcumgr.frame.bytes,
+				     sizeof(rsp.result.mcumgr.frame.bytes), &frame_len)) {
+		case DFU_OK:
+			rsp.which_result = verdigris_Response_mcumgr_tag;
+			rsp.result.mcumgr.frame.size = frame_len;
+			/* An image is about 350 kB. A 15 ms interval, the shortest
+			 * one iOS grants, shortens the transfer. Other sessions keep
+			 * the interval the central chose. The connection closes when
+			 * the device resets into the new image.
+			 */
+			if (dfu_upload_started()) {
+				int err = bt_conn_le_param_update(conn, BT_LE_CONN_PARAM(12, 12, 0, 400));
+
+				if (err && err != -EALREADY) {
+					LOG_WRN("Connection interval request failed (err %d)", err);
+				}
+			}
+			break;
+		case DFU_INVALID:
+			rsp.status = verdigris_Status_STATUS_INVALID_ARGUMENT;
+			strncpy(rsp.detail, "not an MCUmgr frame", sizeof(rsp.detail) - 1);
+			break;
+		default:
+			rsp.status = verdigris_Status_STATUS_INTERNAL;
+			strncpy(rsp.detail, "MCUmgr did not reply", sizeof(rsp.detail) - 1);
+			break;
+		}
+		break;
+	}
 
 	default:
 		rsp.status = verdigris_Status_STATUS_UNKNOWN_OP;

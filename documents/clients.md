@@ -31,7 +31,7 @@ firmware, and the tests use Torann's responder.
 
 ## Choosing the device
 
-Every app has five tabs: Devices, Noise, High, Low, and Loop. The
+Every app has five tabs: Devices, Noise, High, Low, and Tools. The
 Devices tab lists what is advertising. The other tabs work with the
 device selected there, paired or not.
 
@@ -48,6 +48,11 @@ it under one id
 ([security.md](security.md#a-stable-id-in-the-scanner)). A
 device the app is not paired with gets a new id with each address.
 
+A command finds the selected device by that id. When the app is not
+paired with the device and it was selected by a name with a serial
+number, the command also looks for that name, so the selection survives
+the address change at the start or end of pairing mode.
+
 The token key needs X25519, HKDF-SHA256, and HMAC-SHA256. Torann does
 not expose a raw key agreement, so each client takes them elsewhere:
 
@@ -61,6 +66,39 @@ not expose a raw key agreement, so each client takes them elsewhere:
 
 Every client tests the same fixed vector, built from the RFC 7748
 section 6.1 key pairs.
+
+## Firmware update
+
+The Tools tab of each app has a firmware update card. It reads the
+version the device runs, takes a `zephyr.signed.bin` file from the
+platform's file picker, and sends it. The app must be paired with the
+device in the high tier. The design
+is in [security.md](security.md#firmware-update), and the image comes
+from the firmware build described in
+[build-deploy.md](build-deploy.md#firmware-signing-and-update).
+
+| Client | MCUmgr client | Where |
+|---|---|---|
+| MAUI | `StonyGrey.McuMgr` 0.1.0 | NuGet dependency of the app |
+| Swift | Nordic `iOSMcuManagerLibrary` 1.15.1 | SwiftPM dependency of the app |
+| Kotlin | Nordic `mcumgr-core` 3.4.1 | Gradle dependency of the app |
+| Flutter | Nordic's two libraries | `clients/flutter/blueconnect_dfu` (plugin) |
+| React Native | Nordic's two libraries | `clients/react-native/blueconnect-dfu` (Expo module) |
+
+Nordic's libraries run natively. In the Flutter and React Native
+clients the Noise session is in Dart or TypeScript, so the plugin passes
+each MCUmgr frame to that side and waits for the reply frame.
+
+A message longer than one ATT value is sent as several. Only the last
+value of a message is acknowledged, so the others are sent several to a
+connection event. This applies to every message, and a short command is
+one value, which is acknowledged.
+
+A short connection interval is requested only for an update. On Android
+the app requests it when the update opens its session, through
+`ThroughputControl`, an optional interface apart from the peripheral
+interface. On the other platforms the app has no such call, and the
+device requests the interval when an image upload starts.
 
 ## QR provisioning
 

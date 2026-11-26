@@ -278,7 +278,7 @@ public class ScannerIdentityTests
 
         protected override Task ConnectCore(CancellationToken cancellationToken) => Task.CompletedTask;
         protected override Task DisconnectCore(CancellationToken cancellationToken) => Task.CompletedTask;
-        protected override Task WriteChunk(byte[] chunk, CancellationToken cancellationToken) => Task.CompletedTask;
+        protected override Task WriteChunk(byte[] chunk, bool acknowledged, CancellationToken cancellationToken) => Task.CompletedTask;
         protected override void AbortConnect()
         {
         }

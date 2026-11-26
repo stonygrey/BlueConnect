@@ -10,9 +10,9 @@ import com.stonygrey.blueconnect.abstractions.Advertisement
 import com.stonygrey.zaffre.AppContainer
 import com.stonygrey.zaffre.data.Tier
 import com.stonygrey.blueconnect.abstractions.BlueConnectConstants
-import com.stonygrey.zaffre.data.PairedDevice
 import com.stonygrey.zaffre.data.Selection
 import com.stonygrey.zaffre.domain.LoopState
+import com.stonygrey.zaffre.domain.UpdateState
 import com.stonygrey.zaffre.domain.describe
 import kotlin.random.Random
 import kotlinx.coroutines.delay
@@ -32,6 +32,7 @@ class ZaffreViewModelFactory(private val container: AppContainer) : ViewModelPro
             ScanViewModel::class.java -> ScanViewModel(container)
             NoiseViewModel::class.java -> NoiseViewModel(container)
             LoopViewModel::class.java -> LoopViewModel(container)
+            UpdateViewModel::class.java -> UpdateViewModel(container)
             else -> throw IllegalArgumentException("Unknown ViewModel ${modelClass.name}")
         } as T
 }
@@ -42,7 +43,7 @@ enum class AppTab(val label: String, val tag: String) {
     NOISE("Noise", "tab-noise"),
     HIGH("High", "tab-high"),
     LOW("Low", "tab-low"),
-    LOOP("Loop", "tab-loop"),
+    TOOLS("Tools", "tab-tools"),
 }
 
 /**
@@ -56,7 +57,6 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
     private val _scanFailure = MutableStateFlow<String?>(null)
     val scanFailure: StateFlow<String?> = _scanFailure.asStateFlow()
     val selected: StateFlow<Selection?> = container.selection.state
-    val paired: StateFlow<List<PairedDevice>> = container.pairings.devices
 
     /**
      * The app opens on the commands of the paired device it last worked
@@ -95,6 +95,18 @@ class ScanViewModel(private val container: AppContainer) : ViewModel() {
                 delay(500)
             }
         }
+    }
+
+    /**
+     * True when the device's advertised token for the tier's slot verifies
+     * under this app's token key for that device and slot. Only a device that
+     * has this app's key pinned in the slot can produce the token. The pairing
+     * stored in the app is not consulted, so a slot that was cleared or taken
+     * by another client is not marked.
+     */
+    fun verifies(device: Advertisement, tier: Tier): Boolean {
+        val slot = if (tier == Tier.LOW) 0 else 1
+        return container.scanner.identityKeys.any { it.deviceId == device.id && it.slot == slot && it.matches(device.identityTokens) }
     }
 
     /** Selects the device and opens the Noise tab, which shows the pairings with it. */
@@ -170,7 +182,7 @@ class NoiseViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-/** The Loop tab. */
+/** The soak loop card of the Tools tab. */
 class LoopViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<LoopState> = container.loop.state
     val selected: StateFlow<Selection?> = container.selection.state
@@ -178,4 +190,24 @@ class LoopViewModel(private val container: AppContainer) : ViewModel() {
     fun start() = viewModelScope.launch { container.loop.start() }
 
     fun stop() = viewModelScope.launch { container.loop.stop() }
+}
+
+/** The firmware update card of the Tools tab. */
+class UpdateViewModel(private val container: AppContainer) : ViewModel() {
+    val state: StateFlow<UpdateState> = container.updater.state
+    val selected: StateFlow<Selection?> = container.selection.state
+
+    /** An update needs a high privilege pairing with the selected device, and nothing else running. */
+    val canRun: StateFlow<Boolean> =
+        combine(selected, container.commands.isBusy, container.loop.state) { device, busy, loop ->
+            device?.paired?.high != null && !busy && !loop.isRunning
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun choose(name: String, bytes: ByteArray) = container.updater.choose(name, bytes)
+
+    fun readVersion() = viewModelScope.launch { container.updater.readVersion() }
+
+    fun start() = viewModelScope.launch { container.updater.start() }
+
+    fun cancel() = container.updater.cancel()
 }

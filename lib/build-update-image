@@ -1,0 +1,85 @@
+#!/bin/bash
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+# Builds a firmware image to send to a device over the air, with the version
+# given on the command line. firmware/noise/VERSION is not read or changed.
+#
+# MCUboot installs an image only if its version is higher than the installed
+# one, so each over-the-air update needs its own version. lib/flash-firmware
+# writes the version in firmware/noise/VERSION over J-Link, which is not
+# subject to that check, so one update image can be sent again after each
+# flash.
+#
+# The build has its own directory, firmware/noise/build-update. A version
+# passed to the build is kept in that directory's CMake cache, and in
+# firmware/noise/build it would carry over to the next lib/build-firmware.
+#
+# Usage: lib/build-update-image <major.minor.revision> [--pristine]
+#   --pristine   full rebuild (required after Kconfig/prj.conf changes)
+#
+# Environment overrides: NCS_VERSION, BOARD, NCS_ROOT (see lib/build-firmware).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export PATH="$HOME/bin:$PATH"
+
+NCS_VERSION="${NCS_VERSION:-v3.4.0}"
+BOARD="${BOARD:-nrf54l15dk/nrf54l15/cpuapp}"
+
+if [[ -z "${NCS_ROOT:-}" ]]; then
+  for candidate in /opt/nordic/ncs "$HOME/ncs"; do
+    if [[ -d "$candidate/$NCS_VERSION" ]]; then
+      NCS_ROOT="$candidate"
+      break
+    fi
+  done
+  NCS_ROOT="${NCS_ROOT:-/opt/nordic/ncs}"
+fi
+
+VERSION=""
+PRISTINE=""
+for arg in "$@"; do
+  case "$arg" in
+    --pristine) PRISTINE="--pristine" ;;
+    *)
+      if [[ -n "$VERSION" || ! "$arg" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "Usage: lib/build-update-image <major.minor.revision> [--pristine]" >&2
+        exit 2
+      fi
+      VERSION="$arg"
+      ;;
+  esac
+done
+
+if [[ -z "$VERSION" ]]; then
+  echo "Usage: lib/build-update-image <major.minor.revision> [--pristine]" >&2
+  exit 2
+fi
+
+APP="noise"
+APP_DIR="$(pwd)/firmware/$APP"
+BUILD_DIR="$APP_DIR/build-update"
+WORKSPACE="$NCS_ROOT/$NCS_VERSION"
+SIGNING_KEY="$(pwd)/lib/firmware-signing.key"
+
+if [[ ! -f "$SIGNING_KEY" ]]; then
+  echo "No $SIGNING_KEY. lib/build-firmware creates it." >&2
+  exit 1
+fi
+
+# The build directory holds one board's build. A build for another board
+# starts from an empty directory.
+if [[ -f "$BUILD_DIR/CMakeCache.txt" ]] && ! grep -q "^BOARD:STRING=$BOARD\$" "$BUILD_DIR/CMakeCache.txt"; then
+  PRISTINE="--pristine"
+fi
+
+nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- bash -c \
+  "cd '$WORKSPACE' && west build -b '$BOARD' -d '$BUILD_DIR' '$APP_DIR' $PRISTINE -- \
+     -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE='\"$SIGNING_KEY\"' \
+     -D${APP}_CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION='\"$VERSION+0\"'"
+
+# The file name gives the board and the version, so that images for both kits
+# can be kept side by side on a phone.
+IMAGE="$BUILD_DIR/verdigris-${BOARD%%/*}-$VERSION.signed.bin"
+cp "$BUILD_DIR/$APP/zephyr/zephyr.signed.bin" "$IMAGE"
+echo "update image: $IMAGE"

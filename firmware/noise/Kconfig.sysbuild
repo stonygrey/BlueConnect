@@ -1,0 +1,10 @@
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+
+# The nRF54L15 keeps the public half of the signing key in its Key Management
+# Unit, where MCUboot can use it and no code can read it. The nRF52840 has no
+# such unit, so its MCUboot image contains the public key.
+config MCUBOOT_SIGNATURE_USING_KMU
+	default y if SOC_SERIES_NRF54L
+
+source "share/sysbuild/Kconfig"

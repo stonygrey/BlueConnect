@@ -10,6 +10,7 @@ import '../data/pairing_repository.dart';
 import '../domain/command_runner.dart';
 import '../domain/soak_loop.dart';
 import 'qr_scan_page.dart';
+import 'update_card.dart';
 import 'view_models.dart';
 
 /// The device selected on the Devices tab, which this tab's commands go to.
@@ -48,8 +49,7 @@ class _Chip extends StatelessWidget {
 }
 
 /// The Devices tab: the devices that are advertising, each with its name, id,
-/// the tiers the app is paired in, a padlock for an advertised pairing, and
-/// RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
+/// the tiers in which the device has this app's key pinned, and RSSI. A paired device shows as "Verdigris" unless it is in pairing mode.
 /// Tapping a row selects the device and opens the Noise tab.
 class ScanScreen extends StatelessWidget {
   const ScanScreen({super.key});
@@ -58,7 +58,9 @@ class ScanScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final scan = context.watch<ScanViewModel>();
     final selected = context.watch<SelectedDevice>();
-    final pairings = context.watch<PairingRepository>();
+    // The repository is watched because a change to the pairings changes the
+    // scanner's token keys.
+    context.watch<PairingRepository>();
     final theme = Theme.of(context);
     return Stack(children: [
       Column(
@@ -84,9 +86,8 @@ class ScanScreen extends StatelessWidget {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (pairings.device(device.id) case final paired?)
-                                Padding(padding: const EdgeInsets.only(right: 8), child: _Chip(paired.pairedAs, Colors.green, null)),
-                              Icon(device.isSecured ? Icons.lock : Icons.lock_open, color: device.isSecured ? Colors.green : null),
+                              if (scan.verifies(device, 1)) const Icon(Icons.arrow_upward, color: Colors.green, semanticLabel: 'paired: high'),
+                              if (scan.verifies(device, 0)) const Icon(Icons.arrow_downward, color: Colors.green, semanticLabel: 'paired: low'),
                               if (!device.isConnectable) const Text('not connectable', style: TextStyle(color: Colors.orange)),
                               Padding(padding: const EdgeInsets.only(left: 8), child: Text('${device.rssi.valueDbm} dBm')),
                               if (device.id == selected.id) const Icon(Icons.check),
@@ -363,9 +364,10 @@ class _CommandCard extends StatelessWidget {
   }
 }
 
-/// The Loop tab: start and stop the soak loop and watch its counters.
-class LoopScreen extends StatelessWidget {
-  const LoopScreen({super.key});
+/// The Tools tab: the firmware update card, and below it the soak loop with
+/// its counters.
+class ToolsScreen extends StatelessWidget {
+  const ToolsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -380,22 +382,32 @@ class LoopScreen extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         const DeviceHeader(),
-        Text(loop.isRunning ? 'Loop (running)' : 'Loop', style: Theme.of(context).textTheme.titleLarge),
-        Row(children: [
-          FilledButton(key: const ValueKey('loop-start'), onPressed: !loop.isRunning && selected.id != null ? vm.start : null, child: const Text('Start')),
-          const SizedBox(width: 8),
-          OutlinedButton(key: const ValueKey('loop-stop'), onPressed: loop.isRunning ? vm.stop : null, child: const Text('Stop')),
-        ]),
-        const Text('Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.', style: TextStyle(fontSize: 12)),
-        const SizedBox(height: 8),
-        _StatRow('Device', loop.deviceName.isEmpty ? '—' : loop.deviceName, 'loop-device'),
-        _StatRow('Tests', started ? '${loop.tests}' : '—', 'loop-tests'),
-        _StatRow('Connection failures', started ? '${loop.connectionFailures}' : '—', 'loop-connection-failures'),
-        _StatRow('Command failures', started ? '${loop.commandFailures}' : '—', 'loop-command-failures'),
-        _StatRow('Min connect', ms(loop.minConnectMs), 'loop-min'),
-        _StatRow('Average connect', ms(loop.avgConnectMs), 'loop-avg'),
-        _StatRow('Max connect', ms(loop.maxConnectMs), 'loop-max'),
-        _StatRow('Elapsed', started ? '${two(elapsed ~/ 3600)}:${two(elapsed % 3600 ~/ 60)}:${two(elapsed % 60)}' : '—', 'loop-elapsed'),
+        const UpdateCard(),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(loop.isRunning ? 'Connection soak test (running)' : 'Connection soak test', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
+              Row(children: [
+                FilledButton(key: const ValueKey('loop-start'), onPressed: !loop.isRunning && selected.id != null ? vm.start : null, child: const Text('Start')),
+                const SizedBox(width: 8),
+                OutlinedButton(key: const ValueKey('loop-stop'), onPressed: loop.isRunning ? vm.stop : null, child: const Text('Stop')),
+              ]),
+              const SizedBox(height: 8),
+              const Text('Each cycle connects, echoes, and disconnects. It uses the high-tier pairing, or the low-tier pairing when that is the only one.', style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 8),
+              _StatRow('Device', loop.deviceName.isEmpty ? '—' : loop.deviceName, 'loop-device'),
+              _StatRow('Tests', started ? '${loop.tests}' : '—', 'loop-tests'),
+              _StatRow('Connection failures', started ? '${loop.connectionFailures}' : '—', 'loop-connection-failures'),
+              _StatRow('Command failures', started ? '${loop.commandFailures}' : '—', 'loop-command-failures'),
+              _StatRow('Min connect', ms(loop.minConnectMs), 'loop-min'),
+              _StatRow('Average connect', ms(loop.avgConnectMs), 'loop-avg'),
+              _StatRow('Max connect', ms(loop.maxConnectMs), 'loop-max'),
+              _StatRow('Elapsed', started ? '${two(elapsed ~/ 3600)}:${two(elapsed % 3600 ~/ 60)}:${two(elapsed % 60)}' : '—', 'loop-elapsed'),
+            ]),
+          ),
+        ),
       ],
     );
   }

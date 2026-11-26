@@ -1,0 +1,62 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<UpdateViewModel>
+
+@* The firmware update card of the Tools page: the version the device runs, the
+   image file to send, and the update's progress. The device accepts an update
+   only on a high privilege session, so the buttons need a high pairing. *@
+
+<MudPaper Elevation="1" Class="pa-3">
+    <MudStack Spacing="2">
+        <MudText Typo="Typo.subtitle1">Firmware update</MudText>
+        <MudText>Device: @(ViewModel!.State.DeviceVersion ?? "version not read yet")</MudText>
+        <MudText>
+            Image: @(ViewModel!.State.ImageName is { } name
+                ? $"{name}, version {ViewModel!.State.ImageVersion}, {ViewModel!.State.ImageLength} bytes"
+                : "none chosen")
+        </MudText>
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Outlined" Disabled="@(!ViewModel!.CanRun)" OnClick="@(() => ClickOnce(ReadVersion))">
+                Read version
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Disabled="@ViewModel!.State.IsRunning" OnClick="@(() => ClickOnce(ChooseImage))">
+                Choose image
+            </MudButton>
+        </MudStack>
+        <MudStack Row="true" Spacing="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(!ViewModel!.CanRun || ViewModel!.State.ImageName is null)"
+                       OnClick="@(() => ClickOnce(Start))">
+                Update
+            </MudButton>
+            <MudButton Variant="Variant.Outlined" Disabled="@(!ViewModel!.State.IsRunning)" OnClick="@(() => ClickOnce(Cancel))">
+                Cancel
+            </MudButton>
+        </MudStack>
+
+        @if (ViewModel!.State.Progress is { } progress)
+        {
+            <MudProgressLinear Value="@(progress * 100)" Color="Color.Primary" />
+        }
+
+        @if (ViewModel!.State.Status.Length > 0)
+        {
+            <MudText>@ViewModel!.State.Status</MudText>
+        }
+
+        @if (!ViewModel!.IsPairedHigh)
+        {
+            <MudText Typo="Typo.caption">An update needs a high privilege pairing with the device.</MudText>
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    private Task ReadVersion() => ViewModel!.ReadVersion.Execute().ToTask();
+
+    private Task ChooseImage() => ViewModel!.ChooseImage.Execute().ToTask();
+
+    private Task Start() => ViewModel!.Start.Execute().ToTask();
+
+    private Task Cancel() => ViewModel!.Cancel.Execute().ToTask();
+}

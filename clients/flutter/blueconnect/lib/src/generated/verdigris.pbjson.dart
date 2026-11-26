@@ -280,6 +280,30 @@ final $typed_data.Uint8List enrollRequestDescriptor = $convert.base64Decode(
     'Cg1FbnJvbGxSZXF1ZXN0EioKEWNsaWVudF9wdWJsaWNfa2V5GAEgASgMUg9jbGllbnRQdWJsaW'
     'NLZXk=');
 
+@$core.Deprecated('Use mcuMgrRequestDescriptor instead')
+const McuMgrRequest$json = {
+  '1': 'McuMgrRequest',
+  '2': [
+    {'1': 'frame', '3': 1, '4': 1, '5': 12, '10': 'frame'},
+  ],
+};
+
+/// Descriptor for `McuMgrRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List mcuMgrRequestDescriptor = $convert
+    .base64Decode('Cg1NY3VNZ3JSZXF1ZXN0EhQKBWZyYW1lGAEgASgMUgVmcmFtZQ==');
+
+@$core.Deprecated('Use mcuMgrResponseDescriptor instead')
+const McuMgrResponse$json = {
+  '1': 'McuMgrResponse',
+  '2': [
+    {'1': 'frame', '3': 1, '4': 1, '5': 12, '10': 'frame'},
+  ],
+};
+
+/// Descriptor for `McuMgrResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List mcuMgrResponseDescriptor = $convert
+    .base64Decode('Cg5NY3VNZ3JSZXNwb25zZRIUCgVmcmFtZRgBIAEoDFIFZnJhbWU=');
+
 @$core.Deprecated('Use requestDescriptor instead')
 const Request$json = {
   '1': 'Request',
@@ -393,6 +417,15 @@ const Request$json = {
       '9': 0,
       '10': 'enroll'
     },
+    {
+      '1': 'mcumgr',
+      '3': 14,
+      '4': 1,
+      '5': 11,
+      '6': '.verdigris.McuMgrRequest',
+      '9': 0,
+      '10': 'mcumgr'
+    },
   ],
   '8': [
     {'1': 'op'},
@@ -413,7 +446,8 @@ final $typed_data.Uint8List requestDescriptor = $convert.base64Decode(
     'xOdW1iZXJSZXF1ZXN0SABSD2dldFNlcmlhbE51bWJlchIzCgdnZXRfbGVkGAsgASgLMhgudmVy'
     'ZGlncmlzLkdldExlZFJlcXVlc3RIAFIGZ2V0TGVkEjMKB3NldF9sZWQYDCABKAsyGC52ZXJkaW'
     'dyaXMuU2V0TGVkUmVxdWVzdEgAUgZzZXRMZWQSMgoGZW5yb2xsGA0gASgLMhgudmVyZGlncmlz'
-    'LkVucm9sbFJlcXVlc3RIAFIGZW5yb2xsQgQKAm9w');
+    'LkVucm9sbFJlcXVlc3RIAFIGZW5yb2xsEjIKBm1jdW1nchgOIAEoCzIYLnZlcmRpZ3Jpcy5NY3'
+    'VNZ3JSZXF1ZXN0SABSBm1jdW1nckIECgJvcA==');
 
 @$core.Deprecated('Use responseDescriptor instead')
 const Response$json = {
@@ -492,6 +526,15 @@ const Response$json = {
       '9': 0,
       '10': 'led'
     },
+    {
+      '1': 'mcumgr',
+      '3': 11,
+      '4': 1,
+      '5': 11,
+      '6': '.verdigris.McuMgrResponse',
+      '9': 0,
+      '10': 'mcumgr'
+    },
   ],
   '8': [
     {'1': 'result'},
@@ -507,4 +550,5 @@ final $typed_data.Uint8List responseDescriptor = $convert.base64Decode(
     'c2VIAFIDZmliEi0KBHRpbWUYByABKAsyFy52ZXJkaWdyaXMuVGltZVJlc3BvbnNlSABSBHRpbW'
     'USLQoEbmFtZRgIIAEoCzIXLnZlcmRpZ3Jpcy5OYW1lUmVzcG9uc2VIAFIEbmFtZRIqCgNhY2sY'
     'CSABKAsyFi52ZXJkaWdyaXMuQWNrUmVzcG9uc2VIAFIDYWNrEioKA2xlZBgKIAEoCzIWLnZlcm'
-    'RpZ3Jpcy5MZWRSZXNwb25zZUgAUgNsZWRCCAoGcmVzdWx0');
+    'RpZ3Jpcy5MZWRSZXNwb25zZUgAUgNsZWQSMwoGbWN1bWdyGAsgASgLMhkudmVyZGlncmlzLk1j'
+    'dU1nclJlc3BvbnNlSABSBm1jdW1nckIICgZyZXN1bHQ=');

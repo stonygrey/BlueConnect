@@ -61,6 +61,11 @@ final class SelectedDevice extends ChangeNotifier {
   /// Completes with the selected device's latest advertisement, to connect
   /// to. Throws when nothing is selected, or when the device is not
   /// advertising.
+  ///
+  /// A paired device is found by its id, which the scanner works out from its
+  /// tokens. An unpaired device that was selected by a name with a serial
+  /// number is also found by that name, because its id is its address, and
+  /// the address changes when pairing mode starts or ends.
   Future<Advertisement> find() async {
     final id = _id;
     if (id == null) {
@@ -69,10 +74,14 @@ final class SelectedDevice extends ChangeNotifier {
     final now = DateTime.now();
     final seen = _scanner.current(id);
     if (seen != null && now.difference(seen.timestamp) <= _seenWithin) return seen;
+    final named = _findByName();
+    if (named != null) return named;
     if (await _scanner.seenSince(id, now, _findTimeout)) {
       final heard = _scanner.current(id);
       if (heard != null) return heard;
     }
+    final renamed = _findByName();
+    if (renamed != null) return renamed;
     final paired = this.paired;
     if (paired != null) {
       throw BleTransportException(
@@ -85,5 +94,22 @@ final class SelectedDevice extends ChangeNotifier {
     _id = null;
     notifyListeners();
     throw BleTransportException('$name is no longer advertising. Select a device on the Devices tab.');
+  }
+
+  /// The newest advertisement that carries the selected name, for an unpaired
+  /// selection whose name has a serial number. The selection moves to its id.
+  Advertisement? _findByName() {
+    if (paired != null || _advertisedName == BlueConnectConstants.anonymousDeviceName) return null;
+    final now = DateTime.now();
+    Advertisement? found;
+    for (final a in _scanner.peripherals) {
+      if (a.localName != _advertisedName || now.difference(a.timestamp) > _seenWithin) continue;
+      if (found == null || a.timestamp.isAfter(found.timestamp)) found = a;
+    }
+    if (found != null && found.id != _id) {
+      _id = found.id;
+      notifyListeners();
+    }
+    return found;
   }
 }

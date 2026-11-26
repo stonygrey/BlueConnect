@@ -62,6 +62,21 @@ final class CommandRunner extends ChangeNotifier {
     }
   }
 
+  /// Runs [body] with the runner marked busy, for work that opens its own
+  /// sessions. A failure becomes an error toast.
+  Future<void> exclusive(Future<void> Function() body) async {
+    if (_busy) return;
+    _setBusy(true);
+    try {
+      await body();
+    } catch (e) {
+      debugPrint("Failed against '${_selected.name ?? ''}': $e");
+      _toasts.error(describe(e));
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   Future<void> readLed(Tier tier) async {
     final on = await run(tier, (v) => v.getLed());
     if (on != null) {

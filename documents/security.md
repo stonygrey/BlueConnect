@@ -76,7 +76,7 @@ Each command has a minimum tier:
 |---|---|
 | none | `Pair` |
 | low | Echo, read LED, read time, sqrt, fib, `Unpair` |
-| high | read and set the serial number, set LED, set time |
+| high | read and set the serial number, set LED, set time, `McuMgr` |
 
 A key in no slot gets `STATUS_UNAUTHENTICATED` for everything except
 `Pair`. A command above the session's tier gets
@@ -375,6 +375,43 @@ Sessions are per connection. A handshake message 1 on an established
 session replaces it, which is how one connection carries several
 sessions.
 
+## Firmware update
+
+The firmware is updated with Zephyr's MCUmgr and the MCUboot bootloader.
+MCUmgr's Bluetooth, UART, and shell transports are not built. Its only
+transport is `firmware/common/src/dfu.c`, which takes each MCUmgr frame
+from a `McuMgr` command and returns MCUmgr's reply as that command's
+response. `McuMgr` needs the high tier, so an update is sent, started,
+and confirmed only on a high privilege Noise session, and the image is
+encrypted in transit like any other command.
+
+MCUmgr serves two command groups: image (list, upload, test, confirm)
+and OS (echo, reset, parameters, bootloader information).
+
+Four checks apply to an image, and none of them depends on the client:
+
+1. `dfu.c` refuses an upload at its first chunk when the image's version
+   is not higher than the running image's.
+2. MCUboot starts an image only if its Ed25519 signature verifies. On
+   the nRF54L15 the public key is in the Key Management Unit, where
+   MCUboot can use it and no code can read it. The nRF52840 has no such
+   unit, so its MCUboot image contains the key.
+3. MCUboot installs an image only if its version is higher than the
+   installed one.
+4. A new image starts on trial. MCUboot exchanges the slots back at the
+   next reset unless the image is confirmed. A client confirms it with
+   an MCUmgr command on a session opened with the new firmware, which
+   shows that the new firmware still accepts the pairing. If no confirm
+   arrives within 5 minutes, the device resets itself.
+
+The image is signed and not encrypted at rest, because the firmware
+source is public.
+
+On the clients, the Kotlin, Swift, Flutter, and React Native apps run
+Nordic's MCUmgr libraries with a transport that sends each frame through
+the Noise session. The MAUI app uses `StonyGrey.McuMgr`, because
+Nordic has no library for Windows.
+
 ## Attacker outcomes
 
 | Attacker | Outcome |
@@ -387,6 +424,8 @@ sessions.
 | Radio-only attacker trying to take a slot | Nothing. Without the button press the pin is unchanged. |
 | Active MITM during a pairing window | The press pins whichever client sent `Pair`. Run the ceremony in a controlled setting. |
 | Attacker with physical possession | Out of scope. Possession is the root of trust. A takeover is visible to the displaced client, whose next session fails. |
+| Sending a firmware image without a high-privilege pairing | `STATUS_PERMISSION_DENIED`, or `STATUS_UNAUTHENTICATED` with no pairing. No DFU service is exposed outside the session. |
+| A high-privilege client sending an unsigned or older image | MCUboot does not install it, and the running image is unchanged. |
 | Forged advertisement status | No effect. Enforcement ignores the advertisement. |
 | Passive observer tracking a paired device | The address and the tokens change together, and the serial number is not advertised. |
 | Replayed advertisement | The paired client connects and opens IK, which the impostor cannot answer. |

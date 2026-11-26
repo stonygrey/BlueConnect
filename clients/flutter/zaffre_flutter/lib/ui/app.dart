@@ -11,7 +11,7 @@ import '../domain/toasts.dart';
 import 'screens.dart';
 import 'view_models.dart';
 
-/// The five tabs: Devices, Noise, High, Low, and Loop. Every tab opens with no
+/// The five tabs: Devices, Noise, High, Low, and Tools. Every tab opens with no
 /// device selected, and its buttons are disabled until one is. Toasts are
 /// snackbars.
 class ZaffreApp extends StatelessWidget {
@@ -72,7 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
           AppTab.noise => const NoiseScreen(),
           AppTab.high => const CommandsScreen(Tier.high, key: ValueKey('commands-high')),
           AppTab.low => const CommandsScreen(Tier.low, key: ValueKey('commands-low')),
-          AppTab.loop => const LoopScreen(),
+          AppTab.tools => const ToolsScreen(),
         },
       ),
       bottomNavigationBar: NavigationBar(
@@ -83,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
           NavigationDestination(key: ValueKey('tab-noise'), icon: Icon(Icons.lock), label: 'Noise'),
           NavigationDestination(key: ValueKey('tab-high'), icon: Icon(Icons.arrow_upward), label: 'High'),
           NavigationDestination(key: ValueKey('tab-low'), icon: Icon(Icons.arrow_downward), label: 'Low'),
-          NavigationDestination(key: ValueKey('tab-loop'), icon: Icon(Icons.repeat), label: 'Loop'),
+          NavigationDestination(key: ValueKey('tab-tools'), icon: Icon(Icons.build), label: 'Tools'),
         ],
       ),
     );

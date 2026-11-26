@@ -21,6 +21,10 @@ public protocol BlePeripheral: AnyObject, Sendable {
     func disconnect() async throws
     /// The next received ATT value. Honors task cancellation.
     func read() async throws -> Data
+    /// Sends the bytes as ATT values of `mtu` bytes, the last one shorter
+    /// when the bytes do not divide evenly, in order. The call returns when
+    /// the device has acknowledged the last value. The values before it are
+    /// sent without acknowledgement, so several go in one connection event.
     func write(_ bytes: Data) async throws
     /// A fresh stream of connection state changes for one subscriber.
     func states() -> AsyncStream<ConnectionState>

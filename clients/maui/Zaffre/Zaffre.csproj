@@ -22,7 +22,7 @@
         <ApplicationId>com.stonygrey.zaffre</ApplicationId>
 
         <!-- Versions -->
-        <ApplicationDisplayVersion>2.0.0</ApplicationDisplayVersion>
+        <ApplicationDisplayVersion>2.1.0</ApplicationDisplayVersion>
         <ApplicationVersion>1</ApplicationVersion>
 
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">17.0</SupportedOSPlatformVersion>
@@ -93,6 +93,7 @@
         <PackageReference Include="BarcodeScanning.Native.Maui" Version="3.1.0" />
         <PackageReference Include="System.Reactive" Version="7.0.0" />
         <PackageReference Include="ReactiveUI.Blazor.Reactive" Version="24.1.0" />
+        <PackageReference Include="StonyGrey.McuMgr" Version="0.1.0" />
     </ItemGroup>
 
     <ItemGroup>

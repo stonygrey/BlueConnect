@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 import { Platform } from 'react-native';
-import type { Device, Subscription } from 'react-native-ble-plx';
+import { ConnectionPriority, type Device, type Subscription } from 'react-native-ble-plx';
 
 import type { Advertisement } from '../abstractions/advertisement';
-import type { BlePeripheral, ConnectionState } from '../abstractions/blePeripheral';
+import type { BlePeripheral, ConnectionState, ThroughputControl } from '../abstractions/blePeripheral';
 import { BlueConnectConstants, type BlueConnectOptions } from '../abstractions/blueConnectOptions';
 import { BleTimeoutError, BleTransportError, InvalidStateError } from '../abstractions/errors';
 import { base64Decode, base64Encode } from '../core/base64';
@@ -20,7 +20,7 @@ import type { BlePlxScanner } from './blePlxScanner';
  * connect, settle the MTU, discover, subscribe, then one write at a time.
  * Values cross the bridge as base64 strings.
  */
-export class BlePlxPeripheral implements BlePeripheral {
+export class BlePlxPeripheral implements BlePeripheral, ThroughputControl {
   private readonly received = new ReceiveQueue();
   private readonly listeners = new Set<(state: ConnectionState) => void>();
   private device: Device | null = null;
@@ -166,6 +166,19 @@ export class BlePlxPeripheral implements BlePeripheral {
     return this.received.pop(timeoutMs);
   }
 
+  /**
+   * Android grants a 7.5 to 15 ms connection interval on this request and
+   * keeps 30 to 50 ms without it. iOS has no such call.
+   */
+  async requestHighThroughput(): Promise<void> {
+    if (Platform.OS !== 'android' || this.device === null) return;
+    try {
+      await this.device.requestConnectionPriority(ConnectionPriority.High);
+    } catch {
+      // The interval Android chose stays in force.
+    }
+  }
+
   async write(bytes: Uint8Array): Promise<void> {
     const device = this.device;
     if (!this.connected || device === null) {
@@ -174,7 +187,15 @@ export class BlePlxPeripheral implements BlePeripheral {
     const chunk = Math.max(1, this.payloadMtu);
     for (let offset = 0; offset < bytes.length; offset += chunk) {
       const end = Math.min(offset + chunk, bytes.length);
-      await device.writeCharacteristicWithResponseForService(this.options.serviceUuid, this.options.rxCharacteristicUuid, base64Encode(bytes.subarray(offset, end)));
+      const value = base64Encode(bytes.subarray(offset, end));
+      // Only the last value of a call is acknowledged. The device confirms
+      // it after it has taken the values before it, so the call is paced as
+      // a whole and not one value at a time.
+      if (end === bytes.length) {
+        await device.writeCharacteristicWithResponseForService(this.options.serviceUuid, this.options.rxCharacteristicUuid, value);
+      } else {
+        await device.writeCharacteristicWithoutResponseForService(this.options.serviceUuid, this.options.rxCharacteristicUuid, value);
+      }
     }
   }
 

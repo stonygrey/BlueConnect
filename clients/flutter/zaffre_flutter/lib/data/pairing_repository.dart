@@ -95,13 +95,6 @@ final class PairedDevice {
         high: tier == Tier.high ? pairing : high,
       );
 
-  /// The tiers the app is paired in, as the label the device list shows.
-  String get pairedAs => low != null && high != null
-      ? 'paired: low + high'
-      : low != null
-          ? 'paired: low'
-          : 'paired: high';
-
   Map<String, Object?> toJson() =>
       {'id': id, 'key': base64Encode(key), 'name': name, 'low': low?.toJson(), 'high': high?.toJson()};
 

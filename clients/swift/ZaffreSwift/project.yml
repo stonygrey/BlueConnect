@@ -20,6 +20,11 @@ configFiles:
 packages:
   BlueConnect:
     path: ../BlueConnect
+  # Nordic's MCUmgr client, for the firmware update sequence. Its frames go
+  # through NoiseMcuMgrTransport, not its own Bluetooth transport.
+  McuManager:
+    url: https://github.com/nordicsemi/IOS-nRF-Connect-Device-Manager
+    exactVersion: 1.15.1
 settings:
   base:
     # The Mac Catalyst deployment target. Without it Xcode 27.1 gives the
@@ -44,6 +49,8 @@ targets:
         product: BlueConnect
       - package: BlueConnect
         product: BlueConnectCoreBluetooth
+      - package: McuManager
+        product: iOSMcuManagerLibrary
     info:
       path: Info.plist
       properties:
@@ -70,7 +77,7 @@ targets:
         # On the target, not the project: xcodegen gives every application
         # target MARKETING_VERSION 1.0 and CURRENT_PROJECT_VERSION 1 as
         # defaults, which would override project-level values.
-        MARKETING_VERSION: "2.0.0"
+        MARKETING_VERSION: "2.1.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2,6"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

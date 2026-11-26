@@ -32,6 +32,7 @@ public class Peripheral : PeripheralBase
     private TaskCompletionSource? _servicesTcs;
     private TaskCompletionSource? _characteristicsTcs;
     private TaskCompletionSource? _writeTcs;
+    private TaskCompletionSource? _readyTcs;
     private CBCharacteristic? _rx;
     private CBCharacteristic? _tx;
 
@@ -87,11 +88,31 @@ public class Peripheral : PeripheralBase
         await _disconnectTcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    protected override async Task WriteChunk(byte[] chunk, CancellationToken cancellationToken)
+    protected override async Task WriteChunk(byte[] chunk, bool acknowledged, CancellationToken cancellationToken)
     {
         if (_rx is null)
         {
             throw new InvalidOperationException("Peripheral is not connected.");
+        }
+
+        if (!acknowledged)
+        {
+            // CoreBluetooth discards a write without response when its queue
+            // is full. CanSendWriteWithoutResponse is false then, and
+            // IsReadyToSendWriteWithoutResponse is called when there is room.
+            while (!_cb.CanSendWriteWithoutResponse)
+            {
+                _readyTcs = NewTcs();
+                if (_cb.CanSendWriteWithoutResponse)
+                {
+                    break;
+                }
+
+                await _readyTcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            _cb.WriteValue(NSData.FromArray(chunk), _rx, CBCharacteristicWriteType.WithoutResponse);
+            return;
         }
 
         _writeTcs = NewTcs();
@@ -147,6 +168,7 @@ public class Peripheral : PeripheralBase
         _servicesTcs?.TrySetException(failure);
         _characteristicsTcs?.TrySetException(failure);
         _writeTcs?.TrySetException(failure);
+        _readyTcs?.TrySetException(failure);
         OnUnexpectedDisconnect();
     }
 
@@ -155,6 +177,8 @@ public class Peripheral : PeripheralBase
     private void OnCharacteristicsDiscovered(NSError? error) => Complete(_characteristicsTcs, error);
 
     private void OnWrote(NSError? error) => Complete(_writeTcs, error);
+
+    private void OnReady() => _readyTcs?.TrySetResult();
 
     private void OnNotification(CBCharacteristic characteristic, NSError? error)
     {
@@ -195,6 +219,9 @@ public class Peripheral : PeripheralBase
 
         public override void WroteCharacteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
             => owner.OnWrote(error);
+
+        public override void IsReadyToSendWriteWithoutResponse(CBPeripheral peripheral)
+            => owner.OnReady();
 
         public override void UpdatedCharacterteristicValue(CBPeripheral peripheral, CBCharacteristic characteristic, NSError? error)
             => owner.OnNotification(characteristic, error);

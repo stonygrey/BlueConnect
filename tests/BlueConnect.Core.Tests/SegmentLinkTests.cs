@@ -135,8 +135,9 @@ public sealed class SegmentLinkTests
         Assert.True(SegmentHeader.Has(pipe.Written[0][0], SegmentHeader.Start));
         Assert.True(SegmentHeader.Has(pipe.Written[1][0], SegmentHeader.Abort));
         var startSeq = SegmentHeader.Seq(pipe.Written[0][0]);
-        // Failed segment used startSeq+1; abort occupies the next slot.
-        Assert.Equal((startSeq + 2) % SegmentHeader.SeqModulus, SegmentHeader.Seq(pipe.Written[1][0]));
+        // 40 bytes at this MTU are three segments. The abort takes the
+        // sequence number after the last of them.
+        Assert.Equal((startSeq + 3) % SegmentHeader.SeqModulus, SegmentHeader.Seq(pipe.Written[1][0]));
     }
 
     [Fact]

@@ -105,9 +105,12 @@ public static class MauiProgram
 #endif
         builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         builder.Services.AddSingleton<ICommandService, CommandService>();
+        builder.Services.AddSingleton<IFilePickService, FilePickService>();
+        builder.Services.AddSingleton<IFirmwareUpdateService, FirmwareUpdateService>();
         builder.Services.AddSingleton<SelectedDevice>();
         builder.Services.AddSingleton<ScanViewModel>();
         builder.Services.AddSingleton<TestViewModel>();
+        builder.Services.AddSingleton<UpdateViewModel>();
         builder.Services.AddSingleton<LowPrivilegeCommandsViewModel>();
         builder.Services.AddSingleton<HighPrivilegeCommandsViewModel>();
 

@@ -68,6 +68,13 @@ message AckResponse {}
 // the given client public key into the low slot, replacing any occupant.
 message EnrollRequest { bytes client_public_key = 1; }
 
+// One MCUmgr frame in each direction: an SMP header and its CBOR body. The
+// device passes the request to Zephyr's MCUmgr and returns MCUmgr's reply.
+// MCUmgr serves the image and OS groups, which is how a firmware update is
+// sent, started, and confirmed. High privilege.
+message McuMgrRequest { bytes frame = 1; }
+message McuMgrResponse { bytes frame = 1; }
+
 message Request {
   uint32 id = 1;
   oneof op {
@@ -83,6 +90,7 @@ message Request {
     GetLedRequest get_led = 11;
     SetLedRequest set_led = 12;
     EnrollRequest enroll = 13;
+    McuMgrRequest mcumgr = 14;
   }
 }
 
@@ -98,5 +106,6 @@ message Response {
     NameResponse name = 8;
     AckResponse ack = 9;
     LedResponse led = 10;
+    McuMgrResponse mcumgr = 11;
   }
 }

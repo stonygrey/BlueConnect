@@ -16,8 +16,9 @@ namespace Zaffre.ViewModels;
 /// <param name="Id">The scanner's id for the device.</param>
 /// <param name="Name">The name the device is advertising.</param>
 /// <param name="Advertisement">The device's latest advertisement.</param>
-/// <param name="PairedAs">The roles this app is paired in with the device, as a label; null when it is not paired.</param>
-public sealed record DeviceRow(string Id, string Name, IAdvertisement Advertisement, string? PairedAs);
+/// <param name="PairedLow">True when the advertisement's low-slot token verifies under one of this app's token keys.</param>
+/// <param name="PairedHigh">The same for the high slot.</param>
+public sealed record DeviceRow(string Id, string Name, IAdvertisement Advertisement, bool PairedLow, bool PairedHigh);
 
 public sealed class ScanViewModel : ViewModelBase
 {
@@ -41,7 +42,7 @@ public sealed class ScanViewModel : ViewModelBase
         _selectedDevice = selectedDevice;
         _noiseCredentialService = noiseCredentialService;
 
-        // Loads the stored pairings, so that paired devices are marked in the list.
+        // Loads the stored pairings, which gives the scanner its token keys.
         _ = _noiseCredentialService.InitializeAsync();
 
         // The list is refreshed on a timer as well as on scan events, so
@@ -74,7 +75,7 @@ public sealed class ScanViewModel : ViewModelBase
 
     private void Refresh()
     {
-        var credentials = _noiseCredentialService.State;
+        var keys = _scanner.IdentityKeys;
         var cutoff = DateTimeOffset.Now - ListedFor;
 
         // Devices that show a serial number come first, in order of name. The
@@ -84,15 +85,20 @@ public sealed class ScanViewModel : ViewModelBase
             .Where(a => a.Timestamp >= cutoff)
             .OrderBy(a => a.LocalName == BlueConnectConstants.AnonymousDeviceName)
             .ThenBy(a => a.LocalName == BlueConnectConstants.AnonymousDeviceName ? a.Id : a.LocalName, StringComparer.Ordinal)
-            .Select(a => new DeviceRow(a.Id, a.LocalName, a, credentials.Find(a.Id) is { } paired ? PairedAs(paired) : null))];
+            .Select(a => new DeviceRow(a.Id, a.LocalName, a, Verifies(keys, a, LowSlot), Verifies(keys, a, HighSlot)))];
         Devices = devices;
     }
 
-    private static string PairedAs(PairedDevice device)
-        => (device.Low.IsPaired, device.High.IsPaired) switch
-        {
-            (true, true) => "paired: low + high",
-            (true, false) => "paired: low",
-            _ => "paired: high",
-        };
+    private const int LowSlot = 0;
+    private const int HighSlot = 1;
+
+    /// <summary>
+    /// True when the device's advertised token for the slot verifies under this
+    /// app's token key for that device and slot. Only a device that has this
+    /// app's key pinned in the slot can produce the token. The pairing stored
+    /// in the app is not consulted, so a slot that was cleared or taken by
+    /// another client is not marked.
+    /// </summary>
+    private static bool Verifies(IReadOnlyList<IdentityKey> keys, IAdvertisement advertisement, int slot)
+        => keys.Any(k => k.DeviceId == advertisement.Id && k.Slot == slot && k.Matches(advertisement.IdentityTokens.Span));
 }

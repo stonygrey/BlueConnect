@@ -12,10 +12,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var scan: ScanViewModel
     private lateinit var noise: NoiseViewModel
     private lateinit var loop: LoopViewModel
+    private lateinit var update: UpdateViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,9 +57,10 @@ class MainActivity : ComponentActivity() {
         scan = ViewModelProvider(this, factory)[ScanViewModel::class.java]
         noise = ViewModelProvider(this, factory)[NoiseViewModel::class.java]
         loop = ViewModelProvider(this, factory)[LoopViewModel::class.java]
+        update = ViewModelProvider(this, factory)[UpdateViewModel::class.java]
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                ZaffreApp(scan, noise, loop, container.toasts.messages)
+                ZaffreApp(scan, noise, loop, update, container.toasts.messages)
             }
         }
         val needed = listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
@@ -70,11 +72,11 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * The five tabs: Devices, Noise, High, Low, and Loop. Every tab opens with no
+ * The five tabs: Devices, Noise, High, Low, and Tools. Every tab opens with no
  * device selected, and its buttons are disabled until one is.
  */
 @Composable
-fun ZaffreApp(scan: ScanViewModel, noise: NoiseViewModel, loop: LoopViewModel, toasts: Flow<Toast>) {
+fun ZaffreApp(scan: ScanViewModel, noise: NoiseViewModel, loop: LoopViewModel, update: UpdateViewModel, toasts: Flow<Toast>) {
     val tab by scan.tab.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(toasts) {
@@ -92,7 +94,7 @@ fun ZaffreApp(scan: ScanViewModel, noise: NoiseViewModel, loop: LoopViewModel, t
                     AppTab.NOISE to Icons.Filled.Lock,
                     AppTab.HIGH to Icons.Filled.KeyboardArrowUp,
                     AppTab.LOW to Icons.Filled.KeyboardArrowDown,
-                    AppTab.LOOP to Icons.Filled.Refresh,
+                    AppTab.TOOLS to Icons.Filled.Build,
                 )
                 AppTab.entries.forEach { entry ->
                     NavigationBarItem(
@@ -112,7 +114,7 @@ fun ZaffreApp(scan: ScanViewModel, noise: NoiseViewModel, loop: LoopViewModel, t
             AppTab.NOISE -> NoiseScreen(noise, scan, content)
             AppTab.HIGH -> CommandsScreen(noise, Tier.HIGH, content)
             AppTab.LOW -> CommandsScreen(noise, Tier.LOW, content)
-            AppTab.LOOP -> LoopScreen(loop, content)
+            AppTab.TOOLS -> ToolsScreen(loop, update, content)
         }
     }
 }

@@ -16,6 +16,7 @@ import {
   GetLedRequestSchema,
   GetSerialNumberRequestSchema,
   GetTimeRequestSchema,
+  McuMgrRequestSchema,
   PairRequestSchema,
   RequestSchema,
   ResponseSchema,
@@ -70,6 +71,16 @@ export class VerdigrisPeripheral {
    * app is still waiting when the device answers at the end of the window.
    */
   static readonly pairTimeoutMs = 40_000;
+
+  /** The longest MCUmgr frame the device accepts or returns (`DFU_FRAME_MAX` in dfu.h). */
+  static readonly maxMcuMgrFrame = 2048;
+
+  /**
+   * Longer than the 30 s the firmware waits for MCUmgr's reply
+   * (`DFU_REPLY_SECONDS` in dfu.c), so that the app is still waiting when the
+   * device reports that MCUmgr did not reply.
+   */
+  static readonly mcuMgrTimeoutMs = 40_000;
 
   private readonly link: SecureLink;
   private readonly commandTimeoutMs: number;
@@ -150,6 +161,18 @@ export class VerdigrisPeripheral {
 
   async enroll(clientPublicKey: Uint8Array): Promise<void> {
     await this.invoke({ case: 'enroll', value: create(EnrollRequestSchema, { clientPublicKey }) }, 'ack');
+  }
+
+  /**
+   * Sends one MCUmgr frame (an SMP header and its CBOR body) and returns the
+   * frame MCUmgr on the device replies with. Needs a high privilege session.
+   */
+  async mcuMgr(frame: Uint8Array): Promise<Uint8Array> {
+    if (frame.length > VerdigrisPeripheral.maxMcuMgrFrame) {
+      throw new RangeError(`An MCUmgr frame is at most ${VerdigrisPeripheral.maxMcuMgrFrame} bytes.`);
+    }
+    const response = await this.invoke({ case: 'mcumgr', value: create(McuMgrRequestSchema, { frame }) }, 'mcumgr', VerdigrisPeripheral.mcuMgrTimeoutMs);
+    return response.result.case === 'mcumgr' ? new Uint8Array(response.result.value.frame) : new Uint8Array(0);
   }
 
   /** Closes the link and the peripheral, disconnecting first if connected. */

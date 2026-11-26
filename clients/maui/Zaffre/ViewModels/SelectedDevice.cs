@@ -31,12 +31,17 @@ public sealed class SelectedDevice : ReactiveObject
     /// <summary>Where the id of the last selected paired device is kept between runs.</summary>
     private const string SelectedKey = "zaffre.selected";
 
+    /// <summary>How recently a device must have advertised to be connected to without waiting for it to advertise again.</summary>
+    private static readonly TimeSpan SeenWithin = TimeSpan.FromSeconds(5);
+
+    private readonly IScanner _scanner;
     private readonly INoiseCredentialService _noiseCredentialService;
     private readonly BehaviorSubject<(string Id, string Name)?> _selection = new(null);
     private SelectedDeviceState _state = new(null, null, false);
 
     public SelectedDevice(IScanner scanner, INoiseCredentialService noiseCredentialService)
     {
+        _scanner = scanner;
         _noiseCredentialService = noiseCredentialService;
 
         _ = scanner.Start();
@@ -71,18 +76,63 @@ public sealed class SelectedDevice : ReactiveObject
             throw new InvalidOperationException("No device is selected. Select one on the Devices tab.");
         }
 
+        // A paired device is found by its id, which the scanner works out
+        // from its tokens. An unpaired device that was selected by a name with
+        // a serial number is also found by that name, because its id is its
+        // address, and the address changes when pairing mode starts or ends.
+        if (!HeardRecently(a => a.Id == selected.Id) && FindByName(selected) is { } named)
+        {
+            return named;
+        }
+
         try
         {
             return await _noiseCredentialService.FindDevice(selected.Id, cancellationToken).ConfigureAwait(false);
         }
         catch (BleTransportException) when (!State.IsPaired)
         {
+            if (FindByName(selected) is { } renamed)
+            {
+                return renamed;
+            }
+
             // An unpaired device has a new id after it changes address, so
             // a selection that has stopped advertising is dropped, and the
             // user selects the device again.
             _selection.OnNext(null);
             throw new BleTransportException($"{selected.Name} is no longer advertising. Select a device on the Devices tab.");
         }
+    }
+
+    private bool HeardRecently(Func<IAdvertisement, bool> match)
+    {
+        var cutoff = DateTimeOffset.Now - SeenWithin;
+        return _scanner.Peripherals.Any(a => match(a) && a.Timestamp >= cutoff);
+    }
+
+    /// <summary>
+    /// The newest advertisement that carries the selected name, for an
+    /// unpaired selection whose name has a serial number. The selection moves
+    /// to its id.
+    /// </summary>
+    private IAdvertisement? FindByName((string Id, string Name) selected)
+    {
+        if (State.IsPaired || selected.Name == BlueConnectConstants.AnonymousDeviceName)
+        {
+            return null;
+        }
+
+        var cutoff = DateTimeOffset.Now - SeenWithin;
+        var found = _scanner.Peripherals
+            .Where(a => a.LocalName == selected.Name && a.Timestamp >= cutoff)
+            .OrderByDescending(a => a.Timestamp)
+            .FirstOrDefault();
+        if (found is not null && found.Id != selected.Id)
+        {
+            _selection.OnNext((found.Id, selected.Name));
+        }
+
+        return found;
     }
 
     private async Task Restore()

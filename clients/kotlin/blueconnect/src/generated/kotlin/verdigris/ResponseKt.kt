@@ -254,6 +254,30 @@ public object ResponseKt {
     public fun hasLed(): kotlin.Boolean {
       return _builder.hasLed()
     }
+
+    /**
+     * `.verdigris.McuMgrResponse mcumgr = 11;`
+     */
+    public var mcumgr: verdigris.Verdigris.McuMgrResponse
+      @kotlin.jvm.JvmName("getMcumgr")
+        get() = _builder.mcumgr
+      @kotlin.jvm.JvmName("setMcumgr")
+        set(value) {
+        _builder.mcumgr = value
+      }
+    /**
+     * `.verdigris.McuMgrResponse mcumgr = 11;`
+     */
+    public fun clearMcumgr() {
+      _builder.clearMcumgr()
+    }
+    /**
+     * `.verdigris.McuMgrResponse mcumgr = 11;`
+     * @return Whether the mcumgr field is set.
+     */
+    public fun hasMcumgr(): kotlin.Boolean {
+      return _builder.hasMcumgr()
+    }
     public val resultCase: verdigris.Verdigris.Response.ResultCase
     @kotlin.jvm.JvmName("getResultCase")
       get() = _builder.resultCase
@@ -286,4 +310,7 @@ public val verdigris.Verdigris.ResponseOrBuilder.ackOrNull: verdigris.Verdigris.
 
 public val verdigris.Verdigris.ResponseOrBuilder.ledOrNull: verdigris.Verdigris.LedResponse?
   get() = if (hasLed()) getLed() else null
+
+public val verdigris.Verdigris.ResponseOrBuilder.mcumgrOrNull: verdigris.Verdigris.McuMgrResponse?
+  get() = if (hasMcumgr()) getMcumgr() else null
 
