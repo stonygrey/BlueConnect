@@ -1,0 +1,50 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/mcumgr"
+@inherits ReactiveComponentBase<ManagementViewModel>
+@inject SelectedDevice SelectedDevice
+
+@* The MCUmgr commands, by group. A tap on a command opens its page. *@
+
+<PageBar Title="MCUmgr" Subtitle="@SelectedDevice.State.Name" HasBack="true" />
+
+<MudStack Spacing="3">
+    @if (!ViewModel!.IsRegisteredHigh)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">MCUmgr needs a high privilege registration with the device.</MudText>
+    }
+
+    @if (ViewModel!.IsReadingGroups)
+    {
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+            <MudText Typo="Typo.body2">Reading the groups the device serves&hellip;</MudText>
+        </MudStack>
+    }
+
+    <MudExpansionPanels>
+        @foreach (var group in ViewModel!.Groups)
+        {
+            <MudExpansionPanel id="@($"group-{group.Name}")" Text="@group.Name" Expanded="@(group == ViewModel!.Groups[0])">
+                <MudList T="string" ReadOnly="false">
+                    @foreach (var command in group.Commands)
+                    {
+                        <MudListItem T="string" id="@($"command-{command.Group}-{command.Name}")" Href="@($"/mcumgr/{command.Group}/{command.Name}")">
+                            <SectionRow Title="@command.Name" Description="@command.Description" />
+                        </MudListItem>
+                    }
+                </MudList>
+            </MudExpansionPanel>
+        }
+    </MudExpansionPanels>
+</MudStack>
+
+@code {
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _ = ClickOnce(ReadGroups);
+    }
+
+    private Task ReadGroups() => ViewModel!.ReadGroups.Execute().ToTask();
+}

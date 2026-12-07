@@ -26,10 +26,7 @@ struct FirmwareImage {
 @MainActor
 @Observable
 final class FirmwareUpdater {
-    private let scanner: any BleScanner
-    private let options: BlueConnectOptions
-    private let pairings: Pairings
-    private let selectedDevice: SelectedDevice
+    private let sessions: McuMgrSessions
     private let commands: CommandRunner
     private let toasts: Toasts
 
@@ -41,20 +38,16 @@ final class FirmwareUpdater {
     private(set) var progress: Double?
     /// The line under the progress bar: the step, the result, or the failure.
     private(set) var status = ""
+    /// The number of updates that have ended, in any way.
+    private(set) var finishedUpdates = 0
 
     private var manager: FirmwareUpgradeManager?
     /// True when the library reported that the update sequence completed.
     private var completed = false
     private var finished: CheckedContinuation<Void, Never>?
 
-    init(
-        scanner: any BleScanner, options: BlueConnectOptions, pairings: Pairings, selectedDevice: SelectedDevice,
-        commands: CommandRunner, toasts: Toasts
-    ) {
-        self.scanner = scanner
-        self.options = options
-        self.pairings = pairings
-        self.selectedDevice = selectedDevice
+    init(sessions: McuMgrSessions, commands: CommandRunner, toasts: Toasts) {
+        self.sessions = sessions
         self.commands = commands
         self.toasts = toasts
     }
@@ -77,7 +70,7 @@ final class FirmwareUpdater {
     /// Reads the version of the image the device is running.
     func readVersion() async {
         await commands.exclusive { [self] in
-            let transport = NoiseMcuMgrTransport(open: open)
+            let transport = sessions.transport()
             defer { transport.close() }
             deviceVersion = try await running(transport).version
         }
@@ -104,14 +97,25 @@ final class FirmwareUpdater {
 
     func start() async {
         guard let image else { return }
+        // The update card keeps a failure as its status. It is also shown as
+        // a toast, as every failure of the device is.
+        defer {
+            if status.hasPrefix("Failed") {
+                toasts.error(status)
+            }
+        }
         await commands.exclusive { [self] in
-            let transport = NoiseMcuMgrTransport(open: open)
+            // After a reset the device takes time to exchange its image
+            // slots and start advertising, so the transport looks for it
+            // until `reappear` has passed.
+            let transport = sessions.transport(reappear: Self.reappear)
             let manager = FirmwareUpgradeManager(transport: transport, delegate: self)
             self.manager = manager
             defer {
                 isRunning = false
                 progress = nil
                 self.manager = nil
+                finishedUpdates += 1
                 transport.close()
             }
             isRunning = true
@@ -148,38 +152,6 @@ final class FirmwareUpdater {
         finished = nil
     }
 
-    /// Opens a high privilege session with the selected device. After a reset
-    /// the device takes time to exchange its image slots and start
-    /// advertising, so a device that is not found is looked for again until
-    /// `reappear` has passed.
-    private func open() async throws -> VerdigrisPeripheral {
-        let id = selectedDevice.id
-        guard pairings.pairing(id, .high) != nil else {
-            throw BlueConnectError.invalidOperation("A firmware update needs a high privilege pairing.")
-        }
-        let started = ContinuousClock.now
-        while true {
-            do {
-                let device = try await selectedDevice.find()
-                let peripheral = try scanner.createPeripheral(device)
-                let verdigris = VerdigrisPeripheral(
-                    peripheral: peripheral, options: options, security: pairings.security(for: id, tier: .high))
-                do {
-                    try await peripheral.connect()
-                    return verdigris
-                } catch {
-                    await verdigris.close()
-                    throw error
-                }
-            } catch let error as BlueConnectError {
-                guard case .transport = error, ContinuousClock.now - started < Self.reappear else {
-                    throw error
-                }
-                try await Task.sleep(for: .seconds(1))
-            }
-        }
-    }
-
     private static let reappear: Duration = .seconds(90)
 }
 
@@ -213,7 +185,7 @@ extension FirmwareUpdater: @preconcurrency FirmwareUpgradeDelegate {
 
     func upgradeDidFail(inState state: FirmwareUpgradeState, with error: any Error) {
         // The library's errors describe themselves through LocalizedError.
-        let reason = error is BlueConnectError || error is VerdigrisError ? describe(error) : error.localizedDescription
+        let reason = error is BlueConnectError || error is CommandError ? describe(error) : error.localizedDescription
         appLogger.warning("Firmware update failed in \(state.description, privacy: .public): \(reason, privacy: .public)")
         finish("Failed: \(reason)")
     }

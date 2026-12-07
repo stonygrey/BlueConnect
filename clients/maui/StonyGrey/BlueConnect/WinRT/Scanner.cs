@@ -10,6 +10,7 @@ using StonyGrey.BlueConnect.Abstractions;
 using StonyGrey.BlueConnect.Core;
 
 using Windows.Devices.Bluetooth.Advertisement;
+using System.Runtime.Versioning;
 
 namespace StonyGrey.BlueConnect.WinRT;
 
@@ -19,7 +20,12 @@ namespace StonyGrey.BlueConnect.WinRT;
 /// The watcher runs unfiltered. The firmware puts the manufacturer data in the
 /// advertisement and the service UUID in the scan response, and Windows reports
 /// the two as separate packets. A service UUID filter would pass only the scan
-/// responses, which carry no pairing state or tokens.
+/// responses, which carry no registration state or tokens.
+///
+/// Windows reports the data sections of each packet and not its bytes. The
+/// scanner writes the sections back into AD structures in the order Windows
+/// lists them, as the advertising data or, for a packet with
+/// <c>IsScanResponse</c>, as the scan response.
 /// </summary>
 public class Scanner : ScannerBase
 {
@@ -126,6 +132,7 @@ public class Scanner : ScannerBase
         }
 
         var id = Identify(platformId, state);
+        var track = Observe(id, platformId, state, Details(args));
 
         // Already surfaced: merge against the shared cache and update.
         if (TryGetCached(id, out var cached) && cached is Advertisement existing)
@@ -150,22 +157,25 @@ public class Scanner : ScannerBase
                 IsConnectable = existing.IsConnectable || connectable,
                 IsSecured = state?.IsSecured ?? existing.IsSecured,
                 IdentityTokens = state?.IdentityTokens ?? existing.IdentityTokens,
+                Model = state?.Model ?? existing.Model,
                 Rssi = MergeRssi(existing.Rssi, dbm),
                 Timestamp = now,
+                Track = track,
             });
             return;
         }
 
         // The device is not listed yet. Its packets are merged until both the
         // scan response and the advertisement have been seen, in either order.
-        // Listing it on the scan response alone would show it with no pairing
+        // Listing it on the scan response alone would show it with no registration
         // state and no tokens.
         var merged = _pending.AddOrUpdate(
             platformId,
             _ => new Advertisement(
                 id, platformId, name, connectable, state?.IsSecured ?? false, state?.IdentityTokens ?? default,
                 new Rssi(dbm, dbm, dbm), now, args.BluetoothAddress, args.BluetoothAddressType,
-                hasService, state is not null),
+                hasService, state is not null)
+            { Model = state?.Model ?? 0, Track = track },
             (_, pending) => pending with
             {
                 Id = id,
@@ -175,8 +185,10 @@ public class Scanner : ScannerBase
                 IsConnectable = pending.IsConnectable || connectable,
                 IsSecured = state?.IsSecured ?? pending.IsSecured,
                 IdentityTokens = state?.IdentityTokens ?? pending.IdentityTokens,
+                Model = state?.Model ?? pending.Model,
                 Rssi = MergeRssi(pending.Rssi, dbm),
                 Timestamp = now,
+                Track = track,
             });
 
         if (merged.SawService && merged.SawManufacturerData)
@@ -187,6 +199,72 @@ public class Scanner : ScannerBase
 
         PruneStalePending(now);
     }
+
+    /// <summary>
+    /// Copies what Windows reports about the packet beyond the fields of the
+    /// advertisement. The PDU type, legacy flag, PHYs, and TX power are taken
+    /// from advertisements only, because a scan response's event reports its
+    /// own PDU type. The PHYs are in the event from Windows 11 24H2
+    /// (10.0.26100), and an older Windows leaves them null.
+    /// </summary>
+    private static PacketDetails Details(BluetoothLEAdvertisementReceivedEventArgs args)
+    {
+        var bytes = new List<byte>();
+        foreach (var section in args.Advertisement.DataSections)
+        {
+            var data = new byte[section.Data.Length];
+            Windows.Storage.Streams.DataReader.FromBuffer(section.Data).ReadBytes(data);
+            bytes.Add((byte)(data.Length + 1));
+            bytes.Add(section.DataType);
+            bytes.AddRange(data);
+        }
+
+        var addressType = args.BluetoothAddressType switch
+        {
+            Windows.Devices.Bluetooth.BluetoothAddressType.Public => BleAddressType.Public,
+            Windows.Devices.Bluetooth.BluetoothAddressType.Random => (BleAddressType?)BleAddressType.Random,
+            _ => null,
+        };
+
+        if (args.IsScanResponse)
+        {
+            return new PacketDetails
+            {
+                ScanResponse = bytes.ToArray(),
+                AddressType = addressType,
+                PlatformIdIsAddress = true,
+                IsScanResponse = true,
+            };
+        }
+
+        return new PacketDetails
+        {
+            AdvertisingData = bytes.ToArray(),
+            IsLegacy = args.AdvertisementType != BluetoothLEAdvertisementType.Extended,
+            PduType = args.AdvertisementType switch
+            {
+                BluetoothLEAdvertisementType.ConnectableUndirected => "ADV_IND",
+                BluetoothLEAdvertisementType.ConnectableDirected => "ADV_DIRECT_IND",
+                BluetoothLEAdvertisementType.ScannableUndirected => "ADV_SCAN_IND",
+                BluetoothLEAdvertisementType.NonConnectableUndirected => "ADV_NONCONN_IND",
+                _ => null,
+            },
+            PrimaryPhy = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) ? Phy(args.PrimaryPhy) : null,
+            SecondaryPhy = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100) ? Phy(args.SecondaryPhy) ?? 0 : null,
+            TxPower = args.TransmitPowerLevelInDBm ?? PacketDetails.TxPowerNotPresent,
+            AddressType = addressType,
+            PlatformIdIsAddress = true,
+        };
+    }
+
+    [SupportedOSPlatform("windows10.0.26100.0")]
+    private static int? Phy(BluetoothLEAdvertisementPhyType phy) => phy switch
+    {
+        BluetoothLEAdvertisementPhyType.Uncoded1MPhy => 1,
+        BluetoothLEAdvertisementPhyType.Uncoded2MPhy => 2,
+        BluetoothLEAdvertisementPhyType.CodedPhy => 3,
+        _ => null,
+    };
 
     private void PruneStalePending(DateTimeOffset now)
     {

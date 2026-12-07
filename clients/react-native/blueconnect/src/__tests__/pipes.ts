@@ -12,9 +12,20 @@ export const pipeAdvertisement: Advertisement = {
   localName: 'pipe',
   isConnectable: true,
   isSecured: false,
+  model: 0,
   identityTokens: new Uint8Array(0),
   rssi: { valueDbm: -50, minDbm: -50, maxDbm: -50 },
   timestamp: Date.now(),
+  status: null,
+  formatVersion: null,
+  packetCount: 1,
+  firstSeen: Date.now(),
+  addressSince: Date.now(),
+  addressesSeen: 1,
+  interval: null,
+  lowTokenMatches: false,
+  highTokenMatches: false,
+  details: {},
 };
 
 export function payload(length: number): Uint8Array {
@@ -68,14 +79,37 @@ export class ScriptedPipe implements BlePeripheral {
   }
 }
 
-/** Two cross-wired in-memory peripherals. Each `write` is one ATT value. */
+/**
+ * Two cross-wired in-memory peripherals. Each `write` is one ATT value.
+ * `dropped` disconnects a pipe as a device does when it ends the connection.
+ * `droppedDuringRead` does the same and fails the read in progress before any
+ * state is reported.
+ */
 export class LoopbackPipe implements BlePeripheral {
   private readonly inbound = new ReceiveQueue();
+  private readonly listeners = new Set<(state: ConnectionState) => void>();
   private peer!: LoopbackPipe;
+  private connected = true;
   readonly advertisement = pipeAdvertisement;
-  readonly isConnected = true;
+
+  /** Whether the pipe was connected when `close` was called; null before the call. */
+  connectedAtClose: boolean | null = null;
 
   private constructor(public mtu: number) {}
+
+  get isConnected(): boolean {
+    return this.connected;
+  }
+
+  dropped(): void {
+    this.connected = false;
+    for (const listener of Array.from(this.listeners)) listener('disconnected');
+  }
+
+  droppedDuringRead(): void {
+    this.connected = false;
+    this.inbound.close(new BleTransportError('disconnected'));
+  }
 
   static pair(mtu = 20): [LoopbackPipe, LoopbackPipe] {
     const a = new LoopbackPipe(mtu);
@@ -97,11 +131,16 @@ export class LoopbackPipe implements BlePeripheral {
     for (const value of attValues(bytes, this.mtu)) this.peer.inbound.push(value);
   }
 
-  onStateChange(_listener: (state: ConnectionState) => void): () => void {
-    return () => {};
+  onStateChange(listener: (state: ConnectionState) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   async close(): Promise<void> {
+    this.connectedAtClose ??= this.connected;
+    this.connected = false;
     this.inbound.close(new BleTransportError('closed'));
   }
 }

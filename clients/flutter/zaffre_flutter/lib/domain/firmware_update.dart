@@ -1,14 +1,12 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import 'package:blueconnect/blueconnect.dart';
 import 'package:blueconnect_dfu/blueconnect_dfu.dart';
 import 'package:flutter/foundation.dart';
 
-import '../data/pairing_repository.dart';
-import '../data/selected_device.dart';
 import 'command_runner.dart';
-import 'noise_mcumgr_link.dart';
+import 'mcumgr_sessions.dart';
+import 'toasts.dart';
 
 /// A firmware image the user chose: the file's name, its bytes, and the
 /// version and hash in its MCUboot header.
@@ -23,22 +21,19 @@ final class FirmwareImage {
 /// Updates the selected device's firmware. Nordic's library, in the
 /// `blueconnect_dfu` plugin, uploads the image to the second slot, marks it
 /// for one trial start, resets the device, and confirms the image once the
-/// device answers again. Its frames go through [NoiseMcuMgrLink], so each one
+/// device answers again. Its frames go through a link from [McuMgrSessions], so each one
 /// is a command on a high privilege Noise session.
 ///
 /// The confirm is sent on a session opened with the new firmware. If the new
 /// firmware cannot open that session, no confirm is sent, and the device goes
 /// back to the previous image.
 final class FirmwareUpdate extends ChangeNotifier {
-  FirmwareUpdate(this._scanner, this._options, this._pairings, this._selected, this._commands) {
-    _updater = FirmwareUpdater(NoiseMcuMgrLink(_open));
+  FirmwareUpdate(McuMgrSessions sessions, this._commands, this._toasts) {
+    _updater = FirmwareUpdater(sessions.link(reappear: _reappear));
   }
 
-  final BleScanner _scanner;
-  final BlueConnectOptions _options;
-  final PairingRepository _pairings;
-  final SelectedDevice _selected;
   final CommandRunner _commands;
+  final Toasts _toasts;
   late final FirmwareUpdater _updater;
 
   /// The version the device reported; null before it has been read.
@@ -126,31 +121,10 @@ final class FirmwareUpdate extends ChangeNotifier {
         notifyListeners();
       }
     });
+    // The update card keeps a failure as its status. It is also shown as a
+    // toast, as every failure of the device is.
+    if (status.startsWith('Failed')) _toasts.error(status);
   }
 
   Future<void> cancel() => _updater.cancel();
-
-  /// Opens a high privilege session with the selected device.
-  Future<VerdigrisPeripheral> _open() async {
-    final id = _selected.id;
-    if (_pairings.pairing(id, Tier.high) == null) {
-      throw StateError('A firmware update needs a high privilege pairing.');
-    }
-    final security = await _pairings.security(id, Tier.high);
-    final started = DateTime.now();
-    while (true) {
-      VerdigrisPeripheral? verdigris;
-      try {
-        final peripheral = _scanner.createPeripheral(await _selected.find());
-        verdigris = VerdigrisPeripheral(peripheral, _options, security);
-        await peripheral.connect();
-        if (peripheral case final ThroughputControl control) await control.requestHighThroughput();
-        return verdigris;
-      } on BlueConnectException catch (e) {
-        await verdigris?.close();
-        if (e is VerdigrisException || DateTime.now().difference(started) > _reappear) rethrow;
-        await Future<void>.delayed(const Duration(seconds: 1));
-      }
-    }
-  }
 }

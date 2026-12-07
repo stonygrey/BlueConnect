@@ -1,0 +1,55 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<DeviceViewModel>
+@inject NavigationManager Navigation
+@implements IDisposable
+
+@* The selected device's sections. Each row opens a page, and shows the
+   section's title and a description of it. The device page shows this list,
+   and so does the second column of a wide window, where the row of the open
+   section is marked. *@
+
+@if (ViewModel!.Name is not null)
+{
+    <MudPaper Elevation="1">
+        <MudList T="string" ReadOnly="false">
+            <MudListItem T="string" id="section-security" Href="/security" Class='@RowClass("/security")'>
+                <SectionRow Title="Security" Description="Register or provision each privilege tier." />
+            </MudListItem>
+            <MudDivider />
+            <MudListItem T="string" id="section-commands" Href="/commands" Class='@RowClass("/commands")'>
+                <SectionRow Title="Commands" Description="Run the temperature and advertising interval commands at either tier." />
+            </MudListItem>
+            <MudDivider />
+            <MudListItem T="string" id="section-firmware" Href="/firmware" Class='@RowClass("/firmware")'>
+                <SectionRow Title="Firmware" Description="Update the device's firmware." />
+            </MudListItem>
+            <MudDivider />
+            <MudListItem T="string" id="section-mcumgr" Href="/mcumgr" Class='@RowClass("/mcumgr")'>
+                <SectionRow Title="MCUmgr" Description="Run MCUmgr commands on the device." />
+            </MudListItem>
+            <MudDivider />
+            <MudListItem T="string" id="section-soak" Href="/soak" Class='@RowClass("/soak")'>
+                <SectionRow Title="Soak test" Description="Connect, send an MCUmgr echo, and disconnect, repeatedly." />
+            </MudListItem>
+        </MudList>
+    </MudPaper>
+}
+
+@code {
+    /// <summary>True in a wide window's column, which marks the row of the open section.</summary>
+    [Parameter] public bool MarksCurrent { get; set; }
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = FireStateHasChangedAsync();
+
+    private string? RowClass(string route)
+        => MarksCurrent && new Uri(Navigation.Uri).AbsolutePath.StartsWith(route, StringComparison.OrdinalIgnoreCase) ? "vg-current" : null;
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

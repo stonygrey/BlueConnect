@@ -6,8 +6,8 @@ using System.Security.Cryptography;
 namespace StonyGrey.BlueConnect.Abstractions;
 
 /// <summary>
-/// What a scanner needs to recognize one paired device: the token key for one
-/// privilege slot, and the id to list the device under. A client paired in both
+/// What a scanner needs to recognize one registered device: the token key for one
+/// privilege slot, and the id to list the device under. A client registered in both
 /// slots gives the scanner two keys with the same id.
 /// </summary>
 /// <param name="DeviceId">The id the scanner gives the device at every address.</param>

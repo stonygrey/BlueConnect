@@ -3,7 +3,7 @@
 Pod::Spec.new do |s|
   s.name             = 'blueconnect_dfu'
   s.version          = '2.0.0'
-  s.summary          = 'Firmware update for Verdigris devices through Nordic\'s MCUmgr library.'
+  s.summary          = 'Firmware update for BlueConnect devices through Nordic\'s MCUmgr library.'
   s.description      = <<-DESC
 Runs Nordic's MCUmgr firmware update sequence. Each MCUmgr frame is passed to
 Dart, which sends it on a Noise session.

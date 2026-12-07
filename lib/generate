@@ -1,0 +1,98 @@
+#!/bin/bash
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+#
+# Writes the generated code that is checked in, from two sources:
+#
+# - The two files in proto/. The Swift, Java/Kotlin, Dart, and TypeScript code
+#   for proto/link.proto goes into each native client's library, and the code
+#   for proto/application.proto into each native client's app. The C# and
+#   nanopb code are generated at build.
+# - lib/product.json. lib/product.py writes its values into the firmware and the
+#   five client libraries, and lists the files at its top.
+#
+# A checkout builds without running this script. Run it after editing proto/
+# or lib/product.json, and commit what it writes.
+#
+#   lib/generate          regenerate in place
+#   lib/generate --check  fail if the checked-in code is stale
+#
+# Tools: python3, protoc and protoc-gen-swift from Homebrew, protoc-gen-dart
+# from `dart pub global activate protoc_plugin`, and protoc-gen-es from `npm
+# install` in clients/react-native.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export PATH="$HOME/development/flutter/bin:$HOME/.pub-cache/bin:/opt/homebrew/bin:$PATH"
+
+for tool in python3 protoc protoc-gen-swift protoc-gen-dart; do
+    command -v "$tool" >/dev/null || { echo "$tool is not on the PATH" >&2; exit 1; }
+done
+PROTOC_GEN_ES="clients/react-native/node_modules/.bin/protoc-gen-es"
+[[ -x "$PROTOC_GEN_ES" ]] || { echo "$PROTOC_GEN_ES is missing; run npm install in clients/react-native" >&2; exit 1; }
+
+# The five output directories for each .proto file: Swift, Java, Kotlin, Dart,
+# and TypeScript, in that order.
+LINK_OUT=(
+    "clients/swift/BlueConnect/Sources/BlueConnect/Generated"
+    "clients/kotlin/blueconnect/src/generated/java"
+    "clients/kotlin/blueconnect/src/generated/kotlin"
+    "clients/flutter/blueconnect/lib/src/generated"
+    "clients/react-native/blueconnect/src/generated"
+)
+APPLICATION_OUT=(
+    "clients/swift/ZaffreSwift/Sources/Generated"
+    "clients/kotlin/app/src/generated/java"
+    "clients/kotlin/app/src/generated/kotlin"
+    "clients/flutter/zaffre_flutter/lib/generated"
+    "clients/react-native/zaffre_rn/src/generated"
+)
+
+# generate <root> <file.proto> <swift> <java> <kotlin> <dart> <typescript>
+generate() {
+    local root="$1" file="$2"
+    shift 2
+    local dir
+    for dir in "$@"; do
+        mkdir -p "$root/$dir"
+    done
+    protoc --proto_path=proto \
+        --swift_opt=Visibility=Public \
+        --swift_out="$root/$1" \
+        --java_out="lite:$root/$2" \
+        --kotlin_out="lite:$root/$3" \
+        --dart_out="$root/$4" \
+        --plugin=protoc-gen-es="$PROTOC_GEN_ES" \
+        --es_opt=target=ts \
+        --es_out="$root/$5" \
+        "$file"
+}
+
+generate_all() {
+    generate "$1" link.proto "${LINK_OUT[@]}"
+    generate "$1" application.proto "${APPLICATION_OUT[@]}"
+}
+
+if [[ "${1:-}" == "--check" ]]; then
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    generate_all "$tmp"
+    status=0
+    for dir in "${LINK_OUT[@]}" "${APPLICATION_OUT[@]}"; do
+        diff -r "$tmp/$dir" "$dir" || status=1
+    done
+    if [[ $status -ne 0 ]]; then
+        echo "Generated protobuf code is stale; run lib/generate" >&2
+    fi
+    python3 lib/product.py --check || status=1
+    exit $status
+fi
+
+# A directory holds only generated code, so it is emptied first. A file that
+# an earlier .proto file produced is then removed.
+for dir in "${LINK_OUT[@]}" "${APPLICATION_OUT[@]}"; do
+    rm -rf "$dir"
+done
+generate_all "."
+echo "generated: ${LINK_OUT[*]} ${APPLICATION_OUT[*]}"
+python3 lib/product.py

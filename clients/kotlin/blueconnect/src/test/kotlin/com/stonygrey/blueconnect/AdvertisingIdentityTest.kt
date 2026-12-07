@@ -26,9 +26,9 @@ class AdvertisingIdentityTest {
 
     private fun bytes(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
-    private fun pairingKey(): ByteArray = AdvertisingIdentity.deriveKey(LinkIdentity.generate(), LinkIdentity.generate().publicKey)!!
+    private fun registrationKey(): ByteArray = AdvertisingIdentity.deriveKey(LinkIdentity.generate(), LinkIdentity.generate().publicKey)!!
 
-    /** The client and the device derive the same key from opposite halves of the pairing. */
+    /** The client and the device derive the same key from opposite halves of the registration. */
     @Test
     fun deriveKeyFromEitherSideIsTheSameKey() {
         val client = LinkIdentity.generate()
@@ -62,14 +62,14 @@ class AdvertisingIdentityTest {
     /** A token is recognized in its own slot only. */
     @Test
     fun aTokenInTheLowSlotMatchesLowAndNotHigh() {
-        val key = pairingKey()
+        val key = registrationKey()
         val tokens = AdvertisingIdentity.createToken(key, nonce) + Random.nextBytes(tokenLength)
         assertTrue(IdentityKey("", 0, key).matches(tokens))
         assertFalse(IdentityKey("", 1, key).matches(tokens))
     }
 
     @Test
-    fun aTokenFromAnotherPairingDoesNotMatch() {
+    fun aTokenFromAnotherRegistrationDoesNotMatch() {
         val device = LinkIdentity.generate()
         val key = AdvertisingIdentity.deriveKey(LinkIdentity.generate(), device.publicKey)!!
         val otherKey = AdvertisingIdentity.deriveKey(LinkIdentity.generate(), device.publicKey)!!
@@ -79,13 +79,13 @@ class AdvertisingIdentityTest {
 
     @Test
     fun anAdvertisementWithoutTokensMatchesNothing() {
-        assertFalse(IdentityKey("", 0, pairingKey()).matches(ByteArray(0)))
+        assertFalse(IdentityKey("", 0, registrationKey()).matches(ByteArray(0)))
     }
 
     @Test
     fun parseOfAVersionOnePayloadYieldsTheStatusAndBothTokens() {
         val payload = ByteArray(2 + 2 * tokenLength) { it.toByte() }
-        payload[0] = BlueConnectConstants.HIGH_PRIVILEGE_PAIRED_FLAG.toByte()
+        payload[0] = BlueConnectConstants.HIGH_PRIVILEGE_REGISTERED_FLAG.toByte()
         payload[1] = BlueConnectConstants.ADVERTISEMENT_FORMAT_VERSION.toByte()
         val state = AdvertisedState.parse(payload)!!
         assertTrue(state.isSecured)
@@ -99,6 +99,37 @@ class AdvertisingIdentityTest {
         assertFalse(state.isSecured)
         assertEquals(0, state.identityTokens.size)
         assertNull(AdvertisedState.parse(ByteArray(0)))
+    }
+
+    private fun parseStatus(status: Int) =
+        AdvertisedState.parse(byteArrayOf(status.toByte(), BlueConnectConstants.ADVERTISEMENT_FORMAT_VERSION.toByte()))!!
+
+    /**
+     * The model code is bits 7 to 5 of the status byte, and the registration state
+     * is bits 0 and 1. Each is read without regard to the other.
+     */
+    @Test
+    fun parseReadsTheModelCodeWithEachSlotState() {
+        val cases = listOf(
+            Triple(0x00, 0, false), Triple(0x01, 0, true), Triple(0x02, 0, true), Triple(0x03, 0, true),
+            Triple(0x20, 1, false), Triple(0x41, 2, true), Triple(0x62, 3, true), Triple(0xE3, 7, true),
+        )
+        for ((status, model, secured) in cases) {
+            val state = parseStatus(status)
+            assertEquals("status $status", model, state.model)
+            assertEquals("status $status", secured, state.isSecured)
+        }
+    }
+
+    /** Bits 4 to 2 of the status byte are reserved. They change neither the model code nor the registration state. */
+    @Test
+    fun parseIgnoresTheReservedStatusBits() {
+        val cases = listOf(Triple(0x1C, 0, false), Triple(0x5D, 2, true), Triple(0x7C, 3, false))
+        for ((status, model, secured) in cases) {
+            val state = parseStatus(status)
+            assertEquals("status $status", model, state.model)
+            assertEquals("status $status", secured, state.isSecured)
+        }
     }
 
     /** The device id depends only on the device's public key, so every tier derives the same one. */

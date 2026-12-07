@@ -21,6 +21,7 @@ using StonyGrey.BlueConnect.Abstractions;
 
 using Zaffre.Services;
 using Zaffre.Services.Abstractions;
+using Zaffre.Trace;
 using Zaffre.ViewModels;
 
 namespace Zaffre;
@@ -93,11 +94,14 @@ public static class MauiProgram
 
         builder.Services.Configure<BlueConnectOptions>(builder.Configuration.GetSection("BlueConnect"));
         RegisterScanner(builder.Services);
+        builder.Services.AddSingleton<IDeviceRegistrationStore, DeviceRegistrationStore>();
+        builder.Services.AddSingleton(new DataFolder(FileSystem.AppDataDirectory));
+        builder.Services.AddSingleton<ISessionService, SessionService>();
         builder.Services.AddSingleton<INoiseCredentialService, NoiseCredentialService>();
         builder.Services.AddSingleton<IToasts, ToastService>();
 #if WINDOWS
         // The package has a Windows TFM but no scanner backend; scanning
-        // reports unsupported there and the pairing card shows no Provision
+        // reports unsupported there and the registration card shows no Provision
         // button.
         builder.Services.AddSingleton<IQrScanService, UnavailableQrScanService>();
 #else
@@ -106,19 +110,34 @@ public static class MauiProgram
         builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
         builder.Services.AddSingleton<ICommandService, CommandService>();
         builder.Services.AddSingleton<IFilePickService, FilePickService>();
+        builder.Services.AddSingleton<IFileShareService, FileShareService>();
+        builder.Services.AddSingleton(Microsoft.Maui.ApplicationModel.DataTransfer.Clipboard.Default);
         builder.Services.AddSingleton<IFirmwareUpdateService, FirmwareUpdateService>();
+        builder.Services.AddSingleton<IManagementService, ManagementService>();
+
+        // LinkLog is a logger provider beside MetroLog's, so the lines the
+        // link code logs reach it as they reach the rolling file.
+        builder.Services.AddSingleton<LinkLog>();
+        builder.Services.AddSingleton<ILoggerProvider>(provider => provider.GetRequiredService<LinkLog>());
+        builder.Services.AddSingleton<ILinkCapture, LinkCapture>();
+        builder.Services.AddSingleton<ILinkLogSettings, LinkLogSettings>();
         builder.Services.AddSingleton<SelectedDevice>();
         builder.Services.AddSingleton<ScanViewModel>();
         builder.Services.AddSingleton<TestViewModel>();
         builder.Services.AddSingleton<UpdateViewModel>();
+        builder.Services.AddSingleton<DeviceViewModel>();
+        builder.Services.AddSingleton<AdvertisementViewModel>();
+        builder.Services.AddSingleton<ManagementViewModel>();
         builder.Services.AddSingleton<LowPrivilegeCommandsViewModel>();
         builder.Services.AddSingleton<HighPrivilegeCommandsViewModel>();
+        builder.Services.AddSingleton<LinkLogViewModel>();
 
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();
 #endif
 
         var app = builder.Build();
+        app.Services.GetRequiredService<ILinkLogSettings>().Restore();
         Console.WriteLine($"ZAFFRE-LOG-DIR: {logDir}");
 #if DEBUG
         // Console diagnostics for headless verification: visible when the app

@@ -1,0 +1,317 @@
+#!/bin/bash
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+# Reports which of the tools that the lib/ scripts and the client builds run
+# are installed on this machine. It installs nothing and writes nothing.
+#
+# Usage: lib/check-toolchain [group ...]
+#
+# With no argument it checks every group. A group is the set of tools that
+# one part of the repository needs:
+#
+#   firmware      lib/build-firmware, lib/flash-firmware, lib/provision-signing-key
+#   tools         lib/device, lib/zaffre, and the two dotnet test projects
+#   generate      lib/generate
+#   maui          clients/maui
+#   swift         clients/swift
+#   kotlin        clients/kotlin
+#   flutter       clients/flutter
+#   react-native  clients/react-native
+#
+# Each line of output is one tool. "ok" is followed by the version found,
+# "missing" and "wrong" by the document section that has the install step,
+# and "skipped" by the reason. The exit code is 1 if any line says missing or
+# wrong, and 2 for a group name that is not in the list above.
+#
+# A version is compared in three places, where a file in the repository states
+# the version and a different one fails later with an error that does not
+# name the tool:
+#
+#   nRF Connect SDK  NCS_VERSION, with the default lib/build-firmware has
+#   .NET SDK         the major version in the TargetFramework of
+#                    tools/Provision/Provision.csproj
+#   protoc           the release in the "Protobuf Java Version" line of
+#                    clients/kotlin/blueconnect/src/generated/java/link/Link.java.
+#                    Another release writes a different line, and
+#                    lib/generate --check then fails on an unedited checkout.
+#
+# Every other tool is checked for presence only.
+#
+# The Apple signing files (Directory.Build.local.props, Signing.local.xcconfig,
+# signing.local.json) are not checked. documents/clients.md names each one.
+#
+# Environment overrides: NCS_VERSION, NCS_ROOT (see lib/build-firmware).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+NCS_VERSION="${NCS_VERSION:-v3.4.0}"
+
+BUILD_DOC='documents/build-deploy.md, "Nordic firmware toolchain"'
+CLIENTS_DOC='documents/clients.md, "Build and run"'
+CLI_DOC='documents/clients.md, "Command-line tool"'
+PROTOBUF_DOC='documents/clients.md, "Protobuf code"'
+
+FAILED=0
+
+ok()      { printf '  ok       %s\n' "$1"; }
+skipped() { printf '  skipped  %s\n' "$1"; }
+missing() { printf '  missing  %s (%s)\n' "$1" "$2"; FAILED=1; }
+wrong()   { printf '  wrong    %s (%s)\n' "$1" "$2"; FAILED=1; }
+
+# on_path <command> <document section> [<version command> ...]
+# Prints one line for a command on the PATH. The first line that the version
+# command prints follows the name. The output is captured whole and then cut,
+# because a pipe into head ends a command that prints a second line with
+# SIGPIPE, and pipefail reports that as a failure.
+on_path() {
+    local command="$1" doc="$2"
+    shift 2
+    if ! command -v "$command" >/dev/null 2>&1; then
+        missing "$command" "$doc"
+    elif [[ $# -gt 0 ]]; then
+        local output
+        output="$("$@" 2>&1 || true)"
+        ok "$command: ${output%%$'\n'*}"
+    else
+        ok "$command"
+    fi
+}
+
+# The .NET SDK whose major version the TargetFramework of tools/Provision names.
+check_dotnet_sdk() {
+    local major
+    major="$(sed -n '/<TargetFramework>net/{s/.*<TargetFramework>net\([0-9]*\)\..*/\1/p;q;}' tools/Provision/Provision.csproj)"
+    if ! command -v dotnet >/dev/null 2>&1; then
+        missing ".NET SDK $major" "$CLIENTS_DOC"
+        return 1
+    fi
+    local sdk
+    sdk="$(dotnet --list-sdks 2>/dev/null | awk -v major="$major" 'index($1, major ".") == 1 { found = $1 } END { print found }')"
+    if [[ -z "$sdk" ]]; then
+        wrong ".NET SDK: the projects target net$major.0 and no $major.x SDK is installed" "$CLIENTS_DOC"
+        return 1
+    fi
+    ok ".NET SDK $sdk"
+}
+
+# check_dotnet_workload <workload id> <document section>
+check_dotnet_workload() {
+    if dotnet workload list 2>/dev/null | awk -v id="$1" '$1 == id { found = 1 } END { exit !found }'; then
+        ok ".NET workload $1"
+    else
+        missing ".NET workload $1: dotnet workload install $1" "$2"
+    fi
+}
+
+# xcodebuild is on the PATH of a Mac that has only the Command Line Tools, and
+# fails there, so the check runs it.
+check_xcode() {
+    if [[ "$(uname -s)" != Darwin ]]; then
+        skipped "Xcode: this machine does not run macOS"
+        return
+    fi
+    local output
+    if output="$(xcodebuild -version 2>/dev/null)" && [[ -n "$output" ]]; then
+        ok "${output%%$'\n'*}"
+    else
+        missing "Xcode" "$CLIENTS_DOC"
+    fi
+}
+
+# Gradle runs the JDK that JAVA_HOME names. documents/clients.md sets JAVA_HOME
+# to the JDK inside Android Studio.
+check_jdk() {
+    local studio="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+    if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" ]]; then
+        ok "JDK at JAVA_HOME=$JAVA_HOME"
+    elif [[ -x "$studio/bin/java" ]]; then
+        ok "JDK at $studio (JAVA_HOME is not set to it)"
+    else
+        missing "JDK: Android Studio has one" "$CLIENTS_DOC"
+    fi
+}
+
+# The Android SDK directory, and adb inside it or on the PATH.
+check_android_sdk() {
+    local sdk="" candidate
+    for candidate in "${ANDROID_HOME:-}" "$HOME/Library/Android/sdk" "$HOME/Android/Sdk"; do
+        if [[ -n "$candidate" && -d "$candidate/platforms" ]]; then
+            sdk="$candidate"
+            break
+        fi
+    done
+    if [[ -z "$sdk" ]]; then
+        missing "Android SDK: Android Studio installs it" "$CLIENTS_DOC"
+        return
+    fi
+    ok "Android SDK at $sdk"
+    if command -v adb >/dev/null 2>&1 || [[ -x "$sdk/platform-tools/adb" ]]; then
+        ok "adb"
+    else
+        missing "adb: the SDK's platform-tools package" "$CLIENTS_DOC"
+    fi
+}
+
+check_firmware() {
+    local saved_path="$PATH"
+    # The PATH that lib/build-firmware sets.
+    PATH="$HOME/bin:$PATH"
+
+    on_path nrfutil "$BUILD_DOC" nrfutil --version
+    if command -v nrfutil >/dev/null 2>&1; then
+        local installed command
+        installed="$(nrfutil list 2>/dev/null | awk 'NR > 1 { print $1 }')"
+        for command in sdk-manager device; do
+            if grep -qx "$command" <<<"$installed"; then
+                ok "nrfutil $command"
+            else
+                missing "nrfutil $command: nrfutil install $command" "$BUILD_DOC"
+            fi
+        done
+
+        # The SDK directory, found the way lib/build-firmware finds it.
+        local root="${NCS_ROOT:-}" candidate
+        if [[ -z "$root" ]]; then
+            for candidate in /opt/nordic/ncs "$HOME/ncs"; do
+                if [[ -d "$candidate/$NCS_VERSION" ]]; then
+                    root="$candidate"
+                    break
+                fi
+            done
+            root="${root:-/opt/nordic/ncs}"
+        fi
+        if [[ -f "$root/$NCS_VERSION/bootloader/mcuboot/scripts/imgtool.py" ]]; then
+            ok "nRF Connect SDK $NCS_VERSION at $root/$NCS_VERSION"
+        else
+            missing "nRF Connect SDK $NCS_VERSION at $root/$NCS_VERSION: nrfutil sdk-manager install $NCS_VERSION" "$BUILD_DOC"
+        fi
+
+        # The same toolchain launch that the build makes, with west in place
+        # of the build.
+        local west
+        if west="$(nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- west --version 2>/dev/null)" && [[ -n "$west" ]]; then
+            ok "toolchain of nRF Connect SDK $NCS_VERSION: ${west%%$'\n'*}"
+        else
+            missing "toolchain of nRF Connect SDK $NCS_VERSION: nrfutil sdk-manager install $NCS_VERSION" "$BUILD_DOC"
+        fi
+    fi
+
+    if command -v JLinkExe >/dev/null 2>&1 || [[ -d /Applications/SEGGER/JLink || -d /opt/SEGGER/JLink ]]; then
+        ok "J-Link"
+    else
+        missing "J-Link" "$BUILD_DOC"
+    fi
+
+    PATH="$saved_path"
+}
+
+check_tools() {
+    check_dotnet_sdk || return 0
+    # tools/Zaffre.Cli builds for macOS on a Mac, which needs the workload.
+    # Its Windows target needs none.
+    if [[ "$(uname -s)" == Darwin ]]; then
+        check_dotnet_workload macos "$CLI_DOC"
+    fi
+}
+
+check_generate() {
+    local saved_path="$PATH"
+    # The PATH that lib/generate sets, and the tools that lib/generate looks
+    # for before it runs protoc.
+    PATH="$HOME/development/flutter/bin:$HOME/.pub-cache/bin:/opt/homebrew/bin:$PATH"
+
+    on_path python3 "$PROTOBUF_DOC" python3 --version
+
+    local stated found
+    stated="$(sed -n '/^\/\/ Protobuf Java Version: /{s|^// Protobuf Java Version: [0-9]*\.||p;q;}' clients/kotlin/blueconnect/src/generated/java/link/Link.java)"
+    if ! command -v protoc >/dev/null 2>&1; then
+        missing "protoc $stated" "$PROTOBUF_DOC"
+    else
+        found="$(protoc --version | awk '{ print $2 }')"
+        if [[ "$found" == "$stated" ]]; then
+            ok "protoc $found"
+        else
+            wrong "protoc $found: the checked-in code is from protoc $stated" "$PROTOBUF_DOC"
+        fi
+    fi
+
+    on_path protoc-gen-swift "$PROTOBUF_DOC"
+    on_path protoc-gen-dart "$PROTOBUF_DOC"
+    if [[ -x clients/react-native/node_modules/.bin/protoc-gen-es ]]; then
+        ok "protoc-gen-es"
+    else
+        missing "protoc-gen-es: npm install in clients/react-native" "$PROTOBUF_DOC"
+    fi
+
+    PATH="$saved_path"
+}
+
+check_maui() {
+    if check_dotnet_sdk; then
+        check_dotnet_workload maui "$CLIENTS_DOC"
+    fi
+    # documents/clients.md lists Rosetta 2 for the MAUI build on an Apple
+    # silicon Mac.
+    if [[ "$(uname -sm)" == "Darwin arm64" ]]; then
+        if /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+            ok "Rosetta 2"
+        else
+            missing "Rosetta 2" "$CLIENTS_DOC"
+        fi
+    fi
+    check_xcode
+    check_jdk
+    check_android_sdk
+}
+
+check_swift() {
+    check_xcode
+    on_path xcodegen "$CLIENTS_DOC" xcodegen --version
+}
+
+check_kotlin() {
+    check_jdk
+    check_android_sdk
+}
+
+check_flutter() {
+    on_path flutter "$CLIENTS_DOC"
+    on_path dart "$CLIENTS_DOC" dart --version
+    check_xcode
+    check_jdk
+    check_android_sdk
+}
+
+check_react_native() {
+    on_path node "$CLIENTS_DOC" node --version
+    on_path npm "$CLIENTS_DOC" npm --version
+    on_path pod "$CLIENTS_DOC" pod --version
+    if [[ -d clients/react-native/node_modules ]]; then
+        ok "clients/react-native/node_modules"
+    else
+        missing "clients/react-native/node_modules: npm install in clients/react-native" "$CLIENTS_DOC"
+    fi
+    check_xcode
+    check_jdk
+    check_android_sdk
+}
+
+GROUPS_ALL="firmware tools generate maui swift kotlin flutter react-native"
+
+if [[ $# -eq 0 ]]; then
+    # shellcheck disable=SC2086
+    set -- $GROUPS_ALL
+fi
+for group in "$@"; do
+    case " $GROUPS_ALL " in
+        *" $group "*) ;;
+        *) echo "Usage: lib/check-toolchain [group ...]   groups: $GROUPS_ALL" >&2; exit 2 ;;
+    esac
+done
+
+for group in "$@"; do
+    echo "$group"
+    "check_${group//-/_}"
+done
+
+exit $FAILED

@@ -5,10 +5,12 @@
 # Unit of the attached nRF54L15 over its onboard J-Link. MCUboot on that chip
 # verifies each image against the key stored there. Run it once for each kit,
 # before the first lib/flash-firmware. The nRF52840 needs no such step,
-# because its MCUboot image contains the public key.
+# because its MCUboot image contains the public key. When
+# lib/firmware-signing.key does not exist, the script creates it first, as
+# lib/build-firmware does, and prints a line that says so.
 #
 # The key is written locked. Replacing it needs a full chip erase
-# (nrfutil device recover), which also removes the pairings and keys.
+# (nrfutil device recover), which also removes the registrations and keys.
 #
 # Usage: lib/provision-signing-key
 #
@@ -34,10 +36,13 @@ fi
 
 SIGNING_KEY="$(pwd)/lib/firmware-signing.key"
 WORKSPACE="$NCS_ROOT/$NCS_VERSION"
+IMGTOOL="$WORKSPACE/bootloader/mcuboot/scripts/imgtool.py"
 
 if [[ ! -f "$SIGNING_KEY" ]]; then
-  echo "No $SIGNING_KEY. lib/build-firmware creates it." >&2
-  exit 1
+  nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- \
+    python3 "$IMGTOOL" keygen -t ed25519 -k "$SIGNING_KEY"
+  chmod 600 "$SIGNING_KEY"
+  echo "No firmware signing key existed, so one was created: $SIGNING_KEY. The file is a credential."
 fi
 
 SNR_ARG=""

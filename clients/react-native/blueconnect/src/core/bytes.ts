@@ -25,8 +25,8 @@ export function concatBytes(...parts: Uint8Array[]): Uint8Array {
 
 /**
  * UTF-8 without `TextEncoder`, which Hermes provides but `TextDecoder` is not
- * guaranteed on every React Native release the clients support. Only echo
- * text and device names pass through here.
+ * guaranteed on every React Native release the clients support. Only the
+ * library's fixed labels, device ids, and device names pass through here.
  */
 export function utf8Encode(text: string): Uint8Array {
   const out: number[] = [];

@@ -5,7 +5,7 @@
     <dict>
         <!-- Unsandboxed local debug. keychain-access-groups without a Mac
              Catalyst provisioning profile is rejected at launch (POSIX 163);
-             pairing therefore uses Preferences (see PairingStore). Re-enable
+             registration therefore uses Preferences (see DeviceRegistrationStore). Re-enable
              sandbox + bluetooth + keychain-access-groups when a profile exists. -->
     </dict>
 </plist>

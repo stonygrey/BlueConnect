@@ -1,6 +1,7 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+using StonyGrey.BlueConnect.Abstractions;
 using System.Buffers.Text;
 using System.Security.Cryptography;
 
@@ -18,12 +19,12 @@ public class NoiseQrPayloadTests
         var device = RandomNumberGenerator.GetBytes(32);
         device[0] |= 1;
 
-        var original = new NoiseQrPayload(Tier.High, app, device, "Verdigris 1");
+        var original = new NoiseQrPayload(Tier.High, app, device, $"{ProductConstants.DeviceName} 1");
         Assert.True(NoiseQrPayload.TryParse(original.Encode(), out var parsed));
         Assert.Equal(Tier.High, parsed!.Tier);
         Assert.Equal(app, parsed.AppPrivateKey);
         Assert.Equal(device, parsed.DevicePublicKey);
-        Assert.Equal("Verdigris 1", parsed.DeviceName);
+        Assert.Equal($"{ProductConstants.DeviceName} 1", parsed.DeviceName);
     }
 
     [Fact]

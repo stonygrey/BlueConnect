@@ -1,16 +1,22 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+import 'product_constants.dart';
+
 /// Values shared with the firmware.
 abstract final class BlueConnectConstants {
   static const scannerExpiration = Duration(seconds: 60);
-  static const verdigrisServiceUuid = '2B200001-465F-4625-94D8-37EC5C99BFB3';
-  static const verdigrisRxCharacteristicUuid = '2B200002-465F-4625-94D8-37EC5C99BFB3';
-  static const verdigrisTxCharacteristicUuid = '2B200003-465F-4625-94D8-37EC5C99BFB3';
-  static const manufacturerCompanyId = 0xFFFF;
-  static const lowPrivilegePairedFlag = 0x01;
-  static const highPrivilegePairedFlag = 0x02;
-  static const securedStatusMask = lowPrivilegePairedFlag | highPrivilegePairedFlag;
+  static const linkServiceUuid = ProductConstants.serviceUuid;
+  static const linkRxCharacteristicUuid = ProductConstants.rxCharacteristicUuid;
+  static const linkTxCharacteristicUuid = ProductConstants.txCharacteristicUuid;
+  static const manufacturerCompanyId = ProductConstants.manufacturerCompanyId;
+  static const lowPrivilegeRegisteredFlag = 0x01;
+  static const highPrivilegeRegisteredFlag = 0x02;
+  static const securedStatusMask = lowPrivilegeRegisteredFlag | highPrivilegeRegisteredFlag;
+
+  /// The model code is bits 7 to 5 of the status byte: the byte shifted right
+  /// by this count. Bits 4 to 2 are reserved.
+  static const modelStatusShift = 5;
 
   /// The format version of the manufacturer data, the byte after the status
   /// byte. Version 1 is followed by two identity tokens, low slot then high.
@@ -22,11 +28,11 @@ abstract final class BlueConnectConstants {
   static const identityTokenLength = identityTokenNonceLength + identityTokenTagLength;
 
   /// Shown for a device that advertises no name. The firmware advertises its
-  /// serial number only while it is in pairing mode.
-  static const anonymousDeviceName = 'Verdigris';
+  /// serial number only while it is in registration mode.
+  static const anonymousDeviceName = ProductConstants.deviceName;
 
-  /// The name shown for a device: "Verdigris NNNN" when it advertises its
-  /// serial number NNNN as its local name, and "Verdigris" when it
+  /// The name shown for a device: `<name> NNNN` when it advertises its
+  /// serial number NNNN as its local name, and `<name>` when it
   /// advertises none. The firmware sends only the digits, to save
   /// advertising bytes.
   static String displayName(String? advertisedName) {
@@ -45,11 +51,11 @@ final class BlueConnectOptions {
     this.retryOnlyWhileAdvertising = true,
     this.minCycleDelay = const Duration(seconds: 1),
     this.maxCycleDelay = const Duration(seconds: 5),
-    this.isEchoVerificationEnabled = true,
-    this.serviceUuid = BlueConnectConstants.verdigrisServiceUuid,
-    this.rxCharacteristicUuid = BlueConnectConstants.verdigrisRxCharacteristicUuid,
-    this.txCharacteristicUuid = BlueConnectConstants.verdigrisTxCharacteristicUuid,
+    this.serviceUuid = BlueConnectConstants.linkServiceUuid,
+    this.rxCharacteristicUuid = BlueConnectConstants.linkRxCharacteristicUuid,
+    this.txCharacteristicUuid = BlueConnectConstants.linkTxCharacteristicUuid,
     this.manufacturerCompanyId = BlueConnectConstants.manufacturerCompanyId,
+    this.logPlaintext = true,
   });
 
   final Duration connectTimeout;
@@ -60,9 +66,32 @@ final class BlueConnectOptions {
   final bool retryOnlyWhileAdvertising;
   final Duration minCycleDelay;
   final Duration maxCycleDelay;
-  final bool isEchoVerificationEnabled;
+
   final String serviceUuid;
   final String rxCharacteristicUuid;
   final String txCharacteristicUuid;
   final int manufacturerCompanyId;
+
+  /// When true, a link logs each request and response as plaintext, in a
+  /// `_BLE_IO plain` line beside the `message` line that holds the same bytes
+  /// encrypted. It is true by default but may be disabled if necessary. A log
+  /// then holds everything the commands carried, so a product whose commands
+  /// carry secrets sets it to false. `SecurePeripheral` reads the value when it
+  /// is constructed, so a session keeps the setting it was created with.
+  final bool logPlaintext;
+
+  /// These options with [logPlaintext] replaced.
+  BlueConnectOptions withLogPlaintext(bool logPlaintext) => BlueConnectOptions(
+        connectTimeout: connectTimeout,
+        commandTimeout: commandTimeout,
+        connectRetryTimeout: connectRetryTimeout,
+        retryOnlyWhileAdvertising: retryOnlyWhileAdvertising,
+        minCycleDelay: minCycleDelay,
+        maxCycleDelay: maxCycleDelay,
+        serviceUuid: serviceUuid,
+        rxCharacteristicUuid: rxCharacteristicUuid,
+        txCharacteristicUuid: txCharacteristicUuid,
+        manufacturerCompanyId: manufacturerCompanyId,
+        logPlaintext: logPlaintext,
+      );
 }

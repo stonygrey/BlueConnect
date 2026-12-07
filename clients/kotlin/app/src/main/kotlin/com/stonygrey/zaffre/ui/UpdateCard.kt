@@ -28,9 +28,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 /**
- * The firmware update card of the Tools tab: the version the device runs, the
+ * The firmware update card of the Firmware page: the version the device runs, the
  * image file to send, and the update's progress. The device accepts an update
- * only on a high privilege session, so the buttons need a high pairing.
+ * only on a high privilege session, so the buttons need a high registration.
  */
 @Composable
 fun UpdateCard(update: UpdateViewModel) {
@@ -62,8 +62,8 @@ fun UpdateCard(update: UpdateViewModel) {
             }
             state.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().testTag("update-progress")) }
             if (state.status.isNotEmpty()) Text(state.status, Modifier.testTag("update-status"))
-            if (selected?.paired?.high == null) {
-                Text("An update needs a high privilege pairing with the device.", style = MaterialTheme.typography.bodySmall)
+            if (selected?.registered?.high == null) {
+                Text("An update needs a high privilege registration with the device.", style = MaterialTheme.typography.bodySmall)
             }
         }
     }

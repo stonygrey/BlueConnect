@@ -1,44 +1,43 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import { utf8Decode, utf8Encode } from '@stonygrey/blueconnect';
-
 import type { SelectedDevice } from '../data/selectedDevice';
-import type { PairingRepository, Tier } from '../data/pairingRepository';
+import type { RegistrationRepository, Tier } from '../data/registrationRepository';
+import { getAdvertisingInterval, getTemperature, setAdvertisingInterval } from './applicationCommands';
 import type { CommandRunner } from './commandRunner';
 import type { SoakLoop } from './soakLoop';
 import type { Toasts } from './toasts';
 
 /**
- * The actions behind the Noise, Low, and High tabs, on the selected device:
- * pairing and the per-tier commands, with the toasts for their results. The
+ * The actions behind the Security and Commands pages, on the selected device:
+ * registration and the per-tier commands, with the toasts for their results. The
  * screens hold the text inputs; this class holds no view state.
  */
 export class DeviceActions {
   constructor(
     private readonly selected: SelectedDevice,
-    private readonly pairings: PairingRepository,
+    private readonly registrations: RegistrationRepository,
     private readonly commands: CommandRunner,
     private readonly loop: SoakLoop,
     private readonly toasts: Toasts
   ) {}
 
-  /** Commands and pairing are allowed when a device is selected, the credentials are loaded, nothing else is running, and the loop is stopped. */
+  /** Commands and registration are allowed when a device is selected, the credentials are loaded, nothing else is running, and the loop is stopped. */
   get canRun(): boolean {
     return this.selected.id !== null && this.canScan;
   }
 
   /** A QR can be scanned with no device selected, because an SGNK1 credential names its device. */
   get canScan(): boolean {
-    return this.pairings.isLoaded && !this.commands.isBusy && !this.loop.isRunning;
+    return this.registrations.isLoaded && !this.commands.isBusy && !this.loop.isRunning;
   }
 
-  pair(tier: Tier): Promise<void> {
-    return this.commands.pair(tier);
+  register(tier: Tier): Promise<void> {
+    return this.commands.register(tier);
   }
 
-  unpair(tier: Tier): Promise<void> {
-    return this.commands.unpair(tier);
+  unregister(tier: Tier): Promise<void> {
+    return this.commands.unregister(tier);
   }
 
   /** A scanned SGNK1 or SGNE1 payload for the tier's card. */
@@ -46,41 +45,34 @@ export class DeviceActions {
     return this.commands.provision(tier, text);
   }
 
-  async readSerial(tier: Tier): Promise<void> {
-    const name = await this.commands.run(tier, (v) => v.getSerialNumber());
-    if (name !== null) this.toasts.info(`Advertising as '${name}'`);
+  async readTemperature(tier: Tier): Promise<void> {
+    const celsius = await this.commands.run(tier, (v) => getTemperature(v));
+    // The sensor's step is 0.25 °C, which two decimal places show.
+    if (celsius !== null) this.toasts.info(`Temperature ${celsius.toFixed(2)} °C`);
   }
 
-  /** True when the device accepted the serial number, so the input can move on to a fresh random value. */
-  async writeSerial(tier: Tier, input: string): Promise<boolean> {
-    const serial = Number(input.trim());
-    if (!Number.isInteger(serial) || serial < 1 || serial > 65535) {
-      this.toasts.error('Serial number must be a whole number from 1 to 65535.');
-      return false;
+  /** The interval the device returned, for the page's input, or null when the command failed. */
+  async readInterval(tier: Tier): Promise<number | null> {
+    const interval = await this.commands.run(tier, (v) => getAdvertisingInterval(v));
+    if (interval !== null) this.toasts.info(`Advertising interval ${interval} ms`);
+    return interval;
+  }
+
+  /**
+   * The interval the device stored, for the page's input, or null when it was
+   * not written. The device holds the limits and refuses a value outside them.
+   * Only text that is not a whole number is refused here, because it cannot be
+   * sent.
+   */
+  async writeInterval(tier: Tier, input: string): Promise<number | null> {
+    const text = input.trim();
+    const milliseconds = Number(text);
+    if (!/^[0-9]+$/.test(text) || milliseconds > 0xffffffff) {
+      this.toasts.error('The advertising interval must be a whole number of milliseconds.');
+      return null;
     }
-    const name = await this.commands.run(tier, (v) => v.setSerialNumber(serial));
-    if (name === null) return false;
-    this.toasts.info(`Now advertising as '${name}'`);
-    return true;
+    const interval = await this.commands.run(tier, (v) => setAdvertisingInterval(v, milliseconds));
+    if (interval !== null) this.toasts.info(`Advertising interval is now ${interval} ms`);
+    return interval;
   }
-
-  readLed(tier: Tier): Promise<void> {
-    return this.commands.readLed(tier);
-  }
-
-  tapLed(tier: Tier): Promise<void> {
-    return this.commands.tapLed(tier);
-  }
-
-  async echo(tier: Tier, text: string): Promise<void> {
-    const reply = await this.commands.run(tier, (v) => v.echo(utf8Encode(text)));
-    if (reply !== null) {
-      const echoed = utf8Decode(reply);
-      if (echoed.length > 0) this.toasts.info(echoed);
-    }
-  }
-}
-
-export function randomSerial(): string {
-  return String(1 + Math.floor(Math.random() * 65535));
 }

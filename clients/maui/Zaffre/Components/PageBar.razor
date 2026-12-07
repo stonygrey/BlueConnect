@@ -1,0 +1,90 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inject IJSRuntime Script
+
+@* What the app bar shows for a page: the page's title, the device's name
+   under it, and a back button on every page but the device list. The layout
+   draws this content inside its app bar. *@
+
+<SectionContent SectionName="@SectionName">
+    @if (HasBack)
+    {
+        <MudIconButton id="back" Icon="@Icons.Material.Filled.ChevronLeft" Color="Color.Inherit" Edge="Edge.Start"
+                       Class="@(BackWhenWide ? null : "vg-narrow")" aria-label="Back" OnClick="Back" />
+    }
+    else
+    {
+        <MudIcon Icon="@ZaffreIcon" Class="mr-2" />
+    }
+    <MudStack Spacing="0">
+        <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+            <MudText id="page-title" Typo="Typo.h6" Style="line-height: 1.2">@Title</MudText>
+            @* The same icons as the device list: an arrow for each tier the
+               app holds a registration in. *@
+            @if (RegisteredHigh)
+            {
+                <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Color="Color.Success"
+                         title="registered: high" aria-label="registered: high" />
+            }
+            @if (RegisteredLow)
+            {
+                <MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Color="Color.Success"
+                         title="registered: low" aria-label="registered: low" />
+            }
+        </MudStack>
+        @if (!string.IsNullOrEmpty(Subtitle))
+        {
+            <MudText id="page-device" Typo="Typo.caption" Style="line-height: 1.2">@Subtitle</MudText>
+        }
+    </MudStack>
+</SectionContent>
+
+@code {
+    /// <summary>The name of the section the layout's app bar draws.</summary>
+    public const string SectionName = "page-bar";
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>The selected device's name, on the pages that work with it.</summary>
+    [Parameter] public string? Subtitle { get; set; }
+
+    /// <summary>True on the device page when the app holds a high privilege registration with the device.</summary>
+    [Parameter] public bool RegisteredHigh { get; set; }
+
+    /// <summary>True on the device page when the app holds a low privilege registration with the device.</summary>
+    [Parameter] public bool RegisteredLow { get; set; }
+
+    [Parameter] public bool HasBack { get; set; }
+
+    /// <summary>
+    /// True for a page below a section, such as one MCUmgr command. A wide
+    /// window shows the device list and the sections in columns, so only such
+    /// a page has somewhere to go back to.
+    /// </summary>
+    [Parameter] public bool BackWhenWide { get; set; }
+
+    // Back goes one step back in the web view's history, which is also what
+    // the Android back button does.
+    private async Task Back()
+    {
+        try
+        {
+            await Script.InvokeVoidAsync("history.back");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    // The Z-beacon mark: exact outline geometry from Resources/AppIcon/appiconfg.svg
+    // (456 grid), scaled onto the 24x24 icon grid.
+    private const string ZaffreIcon =
+        "<g transform=\"scale(0.05263)\">" +
+        "<g transform=\"translate(-42.1062,64.814)\">" +
+        "<path d=\"M366,132C366,93.599 334.401,62 296,62\" stroke=\"currentColor\" stroke-width=\"30\" fill=\"none\" stroke-linecap=\"round\"/>" +
+        "<path d=\"M420,132C420,63.976 364.024,8 296,8\" stroke=\"currentColor\" stroke-width=\"30\" fill=\"none\" stroke-linecap=\"round\"/>" +
+        "</g>" +
+        "<g transform=\"translate(-103.897,185.841)\">" +
+        "<path d=\"M182.004,197.345L188.754,164.861L307.441,25.642L211.394,25.642L218.566,-8.811L367.207,-8.811L361.019,23.533L241.066,163.595C253.816,163.314 261.176,163.174 263.144,163.174C272.144,163.174 284.566,163.08 300.41,162.892L349.066,162.892L341.894,197.345L182.004,197.345Z\" fill=\"currentColor\"/>" +
+        "</g></g>";
+}

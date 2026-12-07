@@ -2,7 +2,13 @@
 # Copyright © 2026 Stony Grey LLC.
 # SPDX-License-Identifier: MIT
 # Builds the firmware (firmware/noise) for BOARD (default
-# nrf54l15dk/nrf54l15/cpuapp; set BOARD=nrf52840dk/nrf52840 for the older kit).
+# nrf54l15dk/nrf54l15/cpuapp; set BOARD=nrf52840dk/nrf52840 for the older kit,
+# BOARD=nrf7002dk/nrf5340/cpuapp for the nRF7002 DK).
+#
+# Each board has its own build directory, named after the first part of BOARD:
+# firmware/noise/build-nrf54l15dk, build-nrf52840dk, build-nrf7002dk. A build
+# for one board therefore leaves the other boards' builds as they were, and
+# lib/flash-firmware writes the build of the board it is given.
 #
 # Usage: lib/build-firmware [--pristine]
 #   --pristine   full rebuild (required after Kconfig/prj.conf changes)
@@ -44,11 +50,13 @@ done
 
 APP="noise"
 APP_DIR="$(pwd)/firmware/$APP"
-BUILD_DIR="$APP_DIR/build"
+BUILD_DIR="$APP_DIR/build-${BOARD%%/*}"
 WORKSPACE="$NCS_ROOT/$NCS_VERSION"
 
-# MCUboot starts only images signed with this Ed25519 key. The first build
-# creates it. The file is a credential and .gitignore lists it.
+# MCUboot starts only images signed with this Ed25519 key. When the file does
+# not exist, this script, lib/build-update-image, and lib/provision-signing-key
+# each create it and print a line that says so. The file is a credential and
+# .gitignore lists it.
 SIGNING_KEY="$(pwd)/lib/firmware-signing.key"
 IMGTOOL="$WORKSPACE/bootloader/mcuboot/scripts/imgtool.py"
 
@@ -56,7 +64,7 @@ if [[ ! -f "$SIGNING_KEY" ]]; then
   nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- \
     python3 "$IMGTOOL" keygen -t ed25519 -k "$SIGNING_KEY"
   chmod 600 "$SIGNING_KEY"
-  echo "created: $SIGNING_KEY"
+  echo "No firmware signing key existed, so one was created: $SIGNING_KEY. The file is a credential."
 fi
 
 nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- bash -c \

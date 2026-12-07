@@ -19,6 +19,10 @@ namespace StonyGrey.BlueConnect.CoreBluetooth;
 /// CoreBluetooth-backed scanner. Scans continuously for peripherals advertising
 /// <see cref="BlueConnectOptions.ServiceUuid"/>; CoreBluetooth aggregates
 /// advertisement and scan response data, so discoveries arrive here already merged.
+///
+/// CoreBluetooth reports neither the device's address nor the advertised
+/// bytes, the PHY, or the PDU type. It reports the fields it has parsed, and
+/// the scanner passes those on as <see cref="AdvertisedFields"/>.
 /// </summary>
 public class Scanner : ScannerBase
 {
@@ -135,7 +139,7 @@ public class Scanner : ScannerBase
         var localName = advertisementData[CBAdvertisement.DataLocalNameKey] as NSString;
         // The name comes from the advertisement only. peripheral.Name is
         // CoreBluetooth's cached copy of the GAP name, and it would go on
-        // showing a name after the device had left pairing mode.
+        // showing a name after the device had left registration mode.
         var name = BlueConnectConstants.DisplayName(localName?.ToString());
         var isConnectable = (advertisementData[CBAdvertisement.IsConnectable] as NSNumber)?.BoolValue ?? false;
         var dbm = rssi.Int32Value;
@@ -157,17 +161,37 @@ public class Scanner : ScannerBase
         }
 
         var id = Identify(platformId, state);
+        var track = Observe(id, platformId, state, new PacketDetails { Fields = Fields(advertisementData, localName) });
         _nativePeripherals[id] = peripheral;
 
         var advertisement = TryGetCached(id, out var previous)
             ? new Advertisement(
                 id, platformId, name, isConnectable, state?.IsSecured ?? previous.IsSecured,
                 state?.IdentityTokens ?? previous.IdentityTokens, MergeRssi(previous.Rssi, dbm), now)
+            { Model = state?.Model ?? previous.Model, Track = track }
             : new Advertisement(
                 id, platformId, name, isConnectable, state?.IsSecured ?? false, state?.IdentityTokens ?? default,
-                new Rssi(dbm, dbm, dbm), now);
+                new Rssi(dbm, dbm, dbm), now)
+            { Model = state?.Model ?? 0, Track = track };
 
         Upsert(advertisement);
+    }
+
+    /// <summary>
+    /// The fields of the advertisement dictionary that the app shows: the
+    /// local name, the manufacturer data, the service UUIDs, and the TX power
+    /// level. A key the dictionary does not have is left null.
+    /// </summary>
+    private static AdvertisedFields Fields(NSDictionary advertisementData, NSString? localName)
+    {
+        var manufacturerData = advertisementData[CBAdvertisement.DataManufacturerDataKey] is NSData data
+            ? (ReadOnlyMemory<byte>?)data.ToArray()
+            : null;
+        var serviceUuids = advertisementData[CBAdvertisement.DataServiceUUIDsKey] is NSArray uuids
+            ? (NSArray.FromArray<CBUUID>(uuids) ?? []).Select(uuid => uuid.ToString().ToUpperInvariant()).ToArray()
+            : null;
+        var txPowerLevel = (advertisementData[CBAdvertisement.DataTxPowerLevelKey] as NSNumber)?.Int32Value;
+        return new AdvertisedFields(localName?.ToString(), manufacturerData, serviceUuids, txPowerLevel);
     }
 
     // The central reports a peripheral by the platform's identifier, and a

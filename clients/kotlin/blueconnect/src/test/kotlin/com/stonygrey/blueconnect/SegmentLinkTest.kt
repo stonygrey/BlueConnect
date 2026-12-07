@@ -40,20 +40,20 @@ class SegmentLinkTest {
     @Test
     fun roundTripAtDefaultMtu() = runBlocking {
         for (length in listOf(0, 1, 19, 20, 38, 323)) {
-            assertArrayEquals("length $length", payload(length), echo(payload(length), 20))
+            assertArrayEquals("length $length", payload(length), roundTrip(payload(length), 20))
         }
     }
 
     @Test
-    fun roundTripExactlyOneSegment() = runBlocking { assertArrayEquals(payload(19), echo(payload(19), 20)) }
+    fun roundTripExactlyOneSegment() = runBlocking { assertArrayEquals(payload(19), roundTrip(payload(19), 20)) }
 
     @Test
-    fun roundTripOneByteIntoASecondSegment() = runBlocking { assertArrayEquals(payload(20), echo(payload(20), 20)) }
+    fun roundTripOneByteIntoASecondSegment() = runBlocking { assertArrayEquals(payload(20), roundTrip(payload(20), 20)) }
 
     @Test
     fun roundTripWrapsSeqModulo16() = runBlocking {
         // 17 segments at P=20 (cap 19) forces seq to wrap.
-        assertArrayEquals(payload(17 * 19), echo(payload(17 * 19), 20))
+        assertArrayEquals(payload(17 * 19), roundTrip(payload(17 * 19), 20))
     }
 
     @Test
@@ -248,7 +248,7 @@ class SegmentLinkTest {
         assertTrue(pipe.written.isEmpty())
     }
 
-    private suspend fun echo(message: ByteArray, mtu: Int): ByteArray {
+    private suspend fun roundTrip(message: ByteArray, mtu: Int): ByteArray {
         val (a, b) = LoopbackPipe.pair(mtu)
         return sendAndReceive(SegmentLink(a, cap), SegmentLink(b, cap), message)
     }

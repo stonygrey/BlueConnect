@@ -44,13 +44,13 @@ internal static class NoiseProvision
 
         var identity = LinkIdentity.Generate();
 
-        if (!SerialShell.Run($"vg set {shellTier} {Convert.ToHexString(identity.StaticPublicKey)}", port))
+        if (!SerialShell.Run($"bc set {shellTier} {Convert.ToHexString(identity.StaticPublicKey)}", port))
         {
             Console.Error.WriteLine("No response; is the Noise firmware running?");
             return 1;
         }
 
-        if (!SerialShell.RunCapture("vg cred", port, out var lines))
+        if (!SerialShell.RunCapture("bc cred", port, out var lines))
         {
             Console.Error.WriteLine("The device offered no identity; is the Noise firmware running?");
             return 1;
@@ -59,7 +59,7 @@ internal static class NoiseProvision
         var devicePub = ParseDevicePublicKey(lines);
         if (devicePub is null)
         {
-            Console.Error.WriteLine("The device's `vg cred` output carried no usable public key.");
+            Console.Error.WriteLine("The device's `bc cred` output carried no usable public key.");
             return 1;
         }
 
@@ -85,7 +85,7 @@ internal static class NoiseProvision
         return 0;
     }
 
-    /// <summary>Finds the bare HEX64 line `vg cred` prints among the shell output.</summary>
+    /// <summary>Finds the bare HEX64 line `bc cred` prints among the shell output.</summary>
     internal static byte[]? ParseDevicePublicKey(List<string> lines)
     {
         foreach (var line in lines)

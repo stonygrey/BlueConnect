@@ -1,0 +1,63 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/device"
+@inherits ReactiveComponentBase<DeviceViewModel>
+
+@* The selected device's page: the Connect button, the list of the device's
+   sections, and the link log card. *@
+
+<PageBar Title="@(ViewModel!.Name ?? "No device")" HasBack="true"
+         RegisteredHigh="@(ViewModel!.Name is not null && ViewModel!.IsRegisteredHigh)" RegisteredLow="@(ViewModel!.Name is not null && ViewModel!.IsRegisteredLow)" />
+
+@if (ViewModel!.Name is null)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No device is selected. Select one in the device list.</MudText>
+}
+else
+{
+    @* A session that Connect opens stays open until Disconnect, and the
+       commands of every section use it. *@
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3" Class="mb-3">
+        @if (ViewModel!.IsConnected)
+        {
+            <MudButton id="disconnect" Variant="Variant.Outlined" Color="Color.Primary"
+                       OnClick="@(() => ClickOnce(Disconnect))">
+                Disconnect
+            </MudButton>
+        }
+        else
+        {
+            <MudButton id="connect" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(!ViewModel!.CanConnect)" OnClick="@(() => ClickOnce(Connect))">
+                Connect
+            </MudButton>
+        }
+        <MudText id="connection" Typo="Typo.body2" Class="mud-text-secondary">@ViewModel!.ConnectionText</MudText>
+    </MudStack>
+
+    <div class="vg-narrow">
+        <SectionList />
+    </div>
+
+    <div class="vg-wide">
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">Select a section in the list on the left.</MudText>
+    </div>
+
+    @if (!ViewModel!.IsRegisteredHigh)
+    {
+        <MudText Typo="Typo.caption" Class="mud-text-secondary mt-3" Style="display: block">
+            Firmware and MCUmgr need a high privilege registration with the device.
+        </MudText>
+    }
+
+    @* The card is outside vg-narrow, so a wide window shows it too. *@
+    <LinkLogCard />
+}
+
+@code {
+    // One named handler per control: ClickOnce keys its single-flight guard on
+    // the handler method, so each is guarded independently.
+    private Task Connect() => ViewModel!.ConnectCommand.Execute().ToTask();
+
+    private Task Disconnect() => ViewModel!.DisconnectCommand.Execute().ToTask();
+}

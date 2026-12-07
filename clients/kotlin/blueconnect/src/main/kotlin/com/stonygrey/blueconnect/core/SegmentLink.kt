@@ -68,7 +68,7 @@ class SegmentLink(
                 val segment = ByteArray(1 + n)
                 segment[0] = SegmentHeader.pack(seq, flags).toByte()
                 message.copyInto(segment, 1, offset, offset + n)
-                IoLog.info(IoLog.segment("write", seq, flags, segment))
+                IoLog.io(IoLog.segment("write", seq, flags, segment))
                 segments.write(segment)
                 offset += n
                 first = false
@@ -148,11 +148,11 @@ class SegmentLink(
 
     private fun logInbound(pdu: ByteArray) {
         if (pdu.isEmpty()) {
-            IoLog.info(IoLog.segment("read", 0, 0, pdu))
+            IoLog.io(IoLog.segment("read", 0, 0, pdu))
             return
         }
         val header = pdu[0].toInt() and 0xFF
-        IoLog.info(IoLog.segment("read", SegmentHeader.seq(header), SegmentHeader.flags(header), pdu))
+        IoLog.io(IoLog.segment("read", SegmentHeader.seq(header), SegmentHeader.flags(header), pdu))
     }
 
     private fun resetRx() {
@@ -167,7 +167,7 @@ class SegmentLink(
 
     private suspend fun sendAbort(seq: Int) {
         val abort = byteArrayOf(SegmentHeader.pack(seq, SegmentHeader.ABORT).toByte())
-        IoLog.info(IoLog.segment("write", seq, SegmentHeader.ABORT, abort))
+        IoLog.io(IoLog.segment("write", seq, SegmentHeader.ABORT, abort))
         peripheral.write(abort)
     }
 }

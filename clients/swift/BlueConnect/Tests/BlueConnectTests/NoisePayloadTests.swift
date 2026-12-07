@@ -12,12 +12,12 @@ final class NoisePayloadTests: XCTestCase {
         app[0] |= 1
         var device = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
         device[0] |= 1
-        let original = NoiseQrPayload(tier: .high, appPrivateKey: app, devicePublicKey: device, deviceName: "Verdigris 1")
+        let original = NoiseQrPayload(tier: .high, appPrivateKey: app, devicePublicKey: device, deviceName: "\(ProductConstants.deviceName) 1")
         let parsed = try XCTUnwrap(NoiseQrPayload.parse(try original.encode()))
         XCTAssertEqual(parsed.tier, .high)
         XCTAssertEqual(parsed.appPrivateKey, app)
         XCTAssertEqual(parsed.devicePublicKey, device)
-        XCTAssertEqual(parsed.deviceName, "Verdigris 1")
+        XCTAssertEqual(parsed.deviceName, "\(ProductConstants.deviceName) 1")
     }
 
     func testCredentialParseRejectsAllZeroKeys() throws {
@@ -26,7 +26,7 @@ final class NoisePayloadTests: XCTestCase {
     }
 
     func testEnrollmentRoundTripsWithAndWithoutAName() throws {
-        let named = NoiseEnrollmentPayload(enrollmentPrivateKey: key(1), devicePublicKey: key(2), deviceName: "Verdigris 0001")
+        let named = NoiseEnrollmentPayload(enrollmentPrivateKey: key(1), devicePublicKey: key(2), deviceName: "\(ProductConstants.deviceName) 0001")
         let parsed = try XCTUnwrap(NoiseEnrollmentPayload.parse(try named.encode()))
         XCTAssertEqual(parsed, named)
         XCTAssertTrue(try named.encode().hasPrefix("SGNE1:"))

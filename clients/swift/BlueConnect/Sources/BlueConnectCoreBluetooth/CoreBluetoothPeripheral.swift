@@ -107,10 +107,6 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
             _ = await scanner.seenSince(
                 initial.id, Date().addingTimeInterval(-Self.heardWithin.seconds), timeout: Self.waitToBeHeard)
         }
-        // A recognized device is a new `CBPeripheral` after it changes
-        // address, so the newest one is taken for each attempt.
-        let target = takeNewestNative()
-        scanner.register(self, native: target)
         do {
             try await withTimeout(timeout) { try await self.connectCore() }
             setConnected(true)
@@ -124,10 +120,53 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
         }
     }
 
-    private func connectCore() async throws {
+    /// Connects to the `CBPeripheral` the device was last discovered as. A
+    /// recognized device is a new `CBPeripheral` after it changes address,
+    /// so the newest one is taken for each connection.
+    ///
+    /// CoreBluetooth never completes a connection to a `CBPeripheral` whose
+    /// address the device has left, and the attempt would run until the
+    /// connect timeout. When the scanner discovers the device as another
+    /// `CBPeripheral` while a connection is pending, the pending connection
+    /// is cancelled and one to the new `CBPeripheral` is started at once.
+    private func openConnection() async throws -> CBPeripheral {
+        let scanner = self.scanner
+        let id = initial.id
+        while true {
+            let target = takeNewestNative()
+            scanner.register(self, native: target)
+            target.delegate = self
+            let platformId = target.identifier.uuidString
+            let elsewhere = try await withThrowingTaskGroup(of: Advertisement?.self) { group in
+                group.addTask {
+                    try await self.connectNative()
+                    return nil
+                }
+                group.addTask {
+                    guard let heard = await scanner.heardAtAnotherAddress(id, platformId: platformId) else {
+                        throw CancellationError()
+                    }
+                    return heard
+                }
+                defer { group.cancelAll() }
+                return try await group.next()!
+            }
+            guard let elsewhere else {
+                return target
+            }
+            Self.logger.info(
+                "'\(elsewhere.localName, privacy: .public)' changed address from \(platformId, privacy: .public) to \(elsewhere.platformId, privacy: .public) during the connect. Connecting to the new address.")
+            central.cancelPeripheralConnection(target)
+        }
+    }
+
+    private func connectNative() async throws {
         let cb = self.cb
-        cb.delegate = self
         try await wait(.connect) { central.connect(cb, options: nil) }
+    }
+
+    private func connectCore() async throws {
+        let cb = try await openConnection()
         try await wait(.services) { cb.discoverServices([serviceUuid]) }
         guard let service = cb.services?.first(where: { $0.uuid == serviceUuid }) else {
             throw BlueConnectError.transport("Peripheral does not expose GATT service \(options.serviceUuid).")
@@ -205,8 +244,15 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
     public func close() async {
         guard let connected = markClosed() else { return }
         if connected {
+            // The disconnect runs in a task of its own, which does not take
+            // the caller's cancellation. A caller that was cancelled, such as
+            // a soak cycle that Stop ends, would otherwise get
+            // CancellationError from `wait` before `cancelPeripheralConnection`
+            // is called. The connection would stay open, and the device, which
+            // accepts one connection, would not advertise until iOS dropped it.
+            let teardown = Task { try await withTimeout(.seconds(5)) { try await self.disconnect() } }
             do {
-                try await withTimeout(.seconds(5)) { try await self.disconnect() }
+                try await teardown.value
             } catch {
                 Self.logger.warning("Teardown of '\(self.advertisement.localName, privacy: .public)' failed during close; releasing anyway.")
             }
@@ -240,13 +286,16 @@ public final class CoreBluetoothPeripheral: NSObject, BlePeripheral, CBPeriphera
             expected.resume()
             return
         }
-        // Unexpected drop: fail whatever is in flight.
+        // Unexpected drop: fail whatever is in flight. The state is set
+        // first, so that a caller whose write fails reads `isConnected` as
+        // false.
+        let wasConnected = isConnected
+        setConnected(false)
         let failure = BlueConnectError.transport("Peripheral disconnected: \(error?.localizedDescription ?? "no error")")
         for slot in [Slot.connect, .services, .characteristics, .write, .ready] {
             resume(slot, failure)
         }
-        if isConnected {
-            setConnected(false)
+        if wasConnected {
             publish(.disconnected)
         }
     }

@@ -28,7 +28,7 @@ public class Peripheral : PeripheralBase, IThroughputControl
 
     private const int RequestedMtu = 247;
 
-    private readonly VerdigrisGattCallback _callback;
+    private readonly BleGattCallback _callback;
 
     private BluetoothGatt? _gatt;
     private BluetoothGattCharacteristic? _rx;
@@ -47,7 +47,7 @@ public class Peripheral : PeripheralBase, IThroughputControl
         _serviceUuid = JavaUuid.FromString(options.ServiceUuid.ToString())!;
         _rxUuid = JavaUuid.FromString(options.RxCharacteristicUuid.ToString())!;
         _txUuid = JavaUuid.FromString(options.TxCharacteristicUuid.ToString())!;
-        _callback = new VerdigrisGattCallback(this);
+        _callback = new BleGattCallback(this);
     }
 
     public override int MTU => IsConnected ? Math.Max(20, _mtu - 3) : 0;
@@ -245,13 +245,15 @@ public class Peripheral : PeripheralBase, IThroughputControl
                     return;
                 }
 
+                // The state changes before whatever is in flight fails, so
+                // the code that catches the failure reads the new state.
+                OnUnexpectedDisconnect();
                 var failure = new BleTransportException($"Peripheral disconnected: {status}.");
                 _connectTcs?.TrySetException(failure);
                 _mtuTcs?.TrySetException(failure);
                 _servicesTcs?.TrySetException(failure);
                 _subscribeTcs?.TrySetException(failure);
                 _writeTcs?.TrySetException(failure);
-                OnUnexpectedDisconnect();
                 break;
         }
     }
@@ -301,7 +303,7 @@ public class Peripheral : PeripheralBase, IThroughputControl
 
     private static TaskCompletionSource NewTcs() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private sealed class VerdigrisGattCallback(Peripheral owner) : BluetoothGattCallback
+    private sealed class BleGattCallback(Peripheral owner) : BluetoothGattCallback
     {
         public override void OnConnectionStateChange(BluetoothGatt? gatt, GattStatus status, ProfileState newState)
             => owner.HandleConnectionStateChange(status, newState);

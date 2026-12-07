@@ -61,7 +61,7 @@ final class SegmentLink {
         final segment = Uint8List(1 + n);
         segment[0] = SegmentHeader.pack(seq, flags);
         segment.setRange(1, 1 + n, message, offset);
-        IoLog.info(IoLog.segment('write', seq, flags, segment));
+        IoLog.io(IoLog.segment('write', seq, flags, segment));
         segments.add(segment);
         offset += n;
         first = false;
@@ -140,10 +140,10 @@ final class SegmentLink {
 
   void _logInbound(Uint8List pdu) {
     if (pdu.isEmpty) {
-      IoLog.info(IoLog.segment('read', 0, 0, pdu));
+      IoLog.io(IoLog.segment('read', 0, 0, pdu));
       return;
     }
-    IoLog.info(IoLog.segment('read', SegmentHeader.seq(pdu[0]), SegmentHeader.flags(pdu[0]), pdu));
+    IoLog.io(IoLog.segment('read', SegmentHeader.seq(pdu[0]), SegmentHeader.flags(pdu[0]), pdu));
   }
 
   void _resetRx() {
@@ -162,7 +162,7 @@ final class SegmentLink {
 
   Future<void> _sendAbort(int seq) async {
     final abort = Uint8List.fromList([SegmentHeader.pack(seq, SegmentHeader.abort)]);
-    IoLog.info(IoLog.segment('write', seq, SegmentHeader.abort, abort));
+    IoLog.io(IoLog.segment('write', seq, SegmentHeader.abort, abort));
     await _peripheral.write(abort);
   }
 }

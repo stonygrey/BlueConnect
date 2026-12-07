@@ -20,6 +20,13 @@ final class AsyncGate {
     return waiter.future;
   }
 
+  /// Takes the gate when it is free. Returns false when it is held.
+  bool tryAcquire() {
+    if (_locked) return false;
+    _locked = true;
+    return true;
+  }
+
   void release() {
     if (_waiters.isEmpty) {
       _locked = false;

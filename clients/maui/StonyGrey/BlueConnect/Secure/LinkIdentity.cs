@@ -7,7 +7,7 @@ namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
 /// A long-term link identity: an X25519 static key pair. The key is the
-/// identity. Trust comes from the pairing ceremony, in which both sides pin
+/// identity. Trust comes from the registration ceremony, in which both sides pin
 /// each other's key after a button press on the device.
 /// </summary>
 public sealed class LinkIdentity
@@ -36,7 +36,7 @@ public sealed class LinkIdentity
 
 /// <summary>
 /// Link security for one session. A null <see cref="PinnedPeerKey"/> accepts
-/// any peer, which is used only during the pairing ceremony. Otherwise the
+/// any peer, which is used only during the registration ceremony. Otherwise the
 /// handshake fails unless the peer proves the pinned key. <see
 /// cref="Endorsement"/> is an optional endorsement of <see cref="Identity"/>,
 /// sent in Noise XX message 3.

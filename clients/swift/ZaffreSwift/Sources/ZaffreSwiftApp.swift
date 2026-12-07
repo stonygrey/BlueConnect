@@ -3,7 +3,7 @@
 
 import SwiftUI
 
-/// The Swift client of the Verdigris device: Noise XX/IK link security over
+/// The Swift client of the BlueConnect device: Noise XX/IK link security over
 /// BLE through the `BlueConnect` package and Torann. One `AppModel` is
 /// created here and reaches every view through the environment.
 @main

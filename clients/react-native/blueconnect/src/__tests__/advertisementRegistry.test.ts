@@ -1,6 +1,8 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+import { ProductConstants } from '../abstractions/productConstants';
+import { parseAdvertisedState } from '../abstractions/advertisement';
 import type { ScanEvent } from '../abstractions/bleScanner';
 import { AdvertisementRegistry } from '../core/advertisementRegistry';
 
@@ -12,7 +14,7 @@ describe('AdvertisementRegistry', () => {
   const sample = (overrides: Partial<Parameters<AdvertisementRegistry['observe']>[0]> = {}) => ({
     id: 'a',
     platformId: 'a',
-    localName: 'Verdigris 1',
+    localName: `${ProductConstants.deviceName} 1`,
     isConnectable: true,
     state: null,
     dbm: -60,
@@ -23,7 +25,7 @@ describe('AdvertisementRegistry', () => {
     const registry = new AdvertisementRegistry(-127, 20);
     const events: ScanEvent[] = [];
     registry.onEvent((e) => events.push(e));
-    registry.observe(sample({ state: { isSecured: true, identityTokens: new Uint8Array(0) } }));
+    registry.observe(sample({ state: parseAdvertisedState(Uint8Array.of(0x02)) }));
     registry.observe(sample({ dbm: -50 }));
     expect(events.map((e) => e.type)).toEqual(['added', 'updated']);
     const latest = registry.current('a')!;

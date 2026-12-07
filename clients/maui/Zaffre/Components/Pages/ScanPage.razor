@@ -1,82 +1,24 @@
-@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+﻿@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
 
 @page "/devices"
-@inherits ReactiveComponentBase<ScanViewModel>
-@inject NavigationManager Navigation
 
-<MudStack Spacing="4">
-    <DeviceHeader />
+<PageBar Title="Zaffre" />
 
-    <TestNav />
+<div class="vg-narrow">
+    <MudStack Spacing="4">
+        <RssiCard />
+        <DeviceList />
+    </MudStack>
+</div>
 
-    <MudText Typo="Typo.body2" Class="mud-text-secondary">
-        Select the device to work with. An unpaired device shows its serial number. A device paired with another client shows it while in pairing mode, which a press of Button 2 or 3 starts.
-    </MudText>
-
-    @if (ViewModel!.Devices.Count == 0)
-    {
-        <MudStack AlignItems="AlignItems.Center" Spacing="3" Class="mt-8">
-            <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
-            <MudText Typo="Typo.body2">Scanning for Verdigris devices&hellip;</MudText>
-        </MudStack>
-    }
-    else
-    {
-        @foreach (var device in ViewModel!.Devices)
-        {
-            <MudPaper Elevation="1"
-                      Class="@RowClass(device)"
-                      @onclick="() => Select(device)">
-                <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
-                    <MudStack Spacing="0">
-                        <MudText Typo="Typo.subtitle1">@device.Name</MudText>
-                        @* A paired device has its own id, and is shown with
-                           the address it was last seen at. *@
-                        <MudText Typo="Typo.caption">
-                            @(device.Advertisement.PlatformId != device.Id ? $"{device.Id} at {device.Advertisement.PlatformId}" : device.Id)
-                        </MudText>
-                    </MudStack>
-                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
-                        @* An arrow means the device advertises a token that
-                           proves it has this app's key pinned in that slot. *@
-                        @if (device.PairedHigh)
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Color="Color.Success"
-                                     title="paired: high" aria-label="paired: high" />
-                        }
-                        @if (device.PairedLow)
-                        {
-                            <MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Color="Color.Success"
-                                     title="paired: low" aria-label="paired: low" />
-                        }
-                        @if (!device.Advertisement.IsConnectable)
-                        {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Warning">not connectable</MudChip>
-                        }
-                        <MudChip T="string" Size="Size.Small" Color="Color.Info">@($"{device.Advertisement.Rssi.ValueDbm} dBm")</MudChip>
-                    </MudStack>
-                </MudStack>
-            </MudPaper>
-        }
-    }
-</MudStack>
+<div class="vg-wide">
+    <MudStack Spacing="4">
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">No device is selected. Select one in the device list.</MudText>
+        <RssiCard />
+    </MudStack>
+</div>
 
 <MudText Typo="Typo.caption"
          Style="position: fixed; left: 12px; bottom: calc(6px + env(safe-area-inset-bottom)); color: #9e9e9e; font-size: 0.7rem; pointer-events: none;">
     @($"v{AppInfo.Current.VersionString}")
 </MudText>
-
-@code {
-    private string RowClass(DeviceRow device)
-        => ViewModel!.IsSelected(device)
-            ? "pa-3 cursor-pointer border-2 border-solid mud-border-primary"
-            : "pa-3 cursor-pointer";
-
-    private void Select(DeviceRow device)
-    {
-        ViewModel!.Select(device);
-
-        // Open the Noise tab, which shows the pairings with the device.
-        Navigation.NavigateTo("/noise");
-    }
-}

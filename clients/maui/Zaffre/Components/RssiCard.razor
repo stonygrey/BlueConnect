@@ -1,0 +1,17 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<ScanViewModel>
+
+@* The signal strength graph of the device list page. The device list page
+   shows it above the list, and a wide window shows it beside the list. The
+   markers that colour its lines are in the rows of DeviceList. *@
+
+@if (ViewModel!.Devices.Count > 0)
+{
+    <MudPaper Elevation="1" Class="pa-3 vg-rssi-card">
+        <MudStack Spacing="1">
+            <MudText Typo="Typo.subtitle1">Signal strength</MudText>
+            <div class="vg-rssi-chart">@((MarkupString)ViewModel!.RssiGraph)</div>
+        </MudStack>
+    </MudPaper>
+}

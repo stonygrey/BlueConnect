@@ -4,18 +4,18 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The firmware update section of the Tools tab: the version the device runs,
+/// The firmware update section of the Firmware page: the version the device runs,
 /// the image file to send, and the update's progress. The device accepts an
 /// update only on a high privilege session, so the buttons need a high
-/// pairing.
+/// registration.
 struct UpdateSection: View {
     @Environment(AppModel.self) private var model
     @State private var choosing = false
 
     var body: some View {
         let updater = model.updater
-        let paired = model.selectedDevice.paired?.high != nil
-        let canRun = model.canRun && paired
+        let registered = model.selectedDevice.registered?.high != nil
+        let canRun = model.canRun && registered
         Section("Firmware update") {
             row("Device", updater.deviceVersion ?? "version not read yet", id: "update-device-version")
             row(
@@ -55,8 +55,8 @@ struct UpdateSection: View {
                 Text(updater.status)
                     .accessibilityIdentifier("update-status")
             }
-            if !paired {
-                Text("An update needs a high privilege pairing with the device.")
+            if !registered {
+                Text("An update needs a high privilege registration with the device.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

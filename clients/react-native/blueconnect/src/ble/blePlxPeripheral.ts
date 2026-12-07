@@ -9,6 +9,7 @@ import type { BlePeripheral, ConnectionState, ThroughputControl } from '../abstr
 import { BlueConnectConstants, type BlueConnectOptions } from '../abstractions/blueConnectOptions';
 import { BleTimeoutError, BleTransportError, InvalidStateError } from '../abstractions/errors';
 import { base64Decode, base64Encode } from '../core/base64';
+import { IoLog } from '../core/ioLog';
 import { runConnectRetry } from '../core/connectRetry';
 import { ReceiveQueue } from '../core/receiveQueue';
 import { DeadlineExceeded, withTimeout } from '../core/timeout';
@@ -95,15 +96,14 @@ export class BlePlxPeripheral implements BlePeripheral, ThroughputControl {
     if (this.scanner.isScanning) {
       await this.scanner.seenSince(this.initial.id, Date.now() - BlePlxPeripheral.heardWithinMs, BlePlxPeripheral.waitToBeHeardMs);
     }
-    // A recognized device keeps its id when it changes address, so the
-    // platform id is read for each attempt.
-    this.target = this.advertisement.platformId;
     this.scanner.register(this.initial.id);
+    const attempt = { abandoned: false };
     try {
-      await withTimeout(this.connectCore(), timeoutMs);
+      await withTimeout(this.connectCore(attempt), timeoutMs);
       this.connected = true;
       this.emit('connected');
     } catch (e) {
+      attempt.abandoned = true;
       await this.abortConnect();
       if (e instanceof DeadlineExceeded) {
         throw new BleTimeoutError(`Connecting to '${this.advertisement.localName}' timed out after ${Math.round(timeoutMs / 1000)}s.`);
@@ -112,9 +112,47 @@ export class BlePlxPeripheral implements BlePeripheral, ThroughputControl {
     }
   }
 
-  private async connectCore(): Promise<void> {
-    const manager = this.scanner.manager;
-    let device = await manager.connectToDevice(this.target, { timeout: this.options.connectTimeoutMs });
+  /**
+   * Connects to the platform id in the device's latest advertisement. A
+   * recognized device keeps its id when it changes address, so the platform
+   * id is read for each connection.
+   *
+   * A connection to an address the device has left is never made, and the
+   * attempt would run until the connect timeout. When the scanner hears the
+   * device at another address while a connection is pending, the pending
+   * connection is cancelled and one to the new address is started at once.
+   * `connectOnce` sets `attempt.abandoned` when it gives the attempt up, and
+   * no connection is started after that.
+   */
+  private async openDevice(attempt: { readonly abandoned: boolean }): Promise<Device> {
+    for (;;) {
+      const target = this.advertisement.platformId;
+      this.target = target;
+      let stopListening = (): void => {};
+      const moved = new Promise<Advertisement>((resolve) => {
+        stopListening = this.scanner.onHeardAtAnotherAddress(this.initial.id, target, resolve);
+      });
+      const connect = this.scanner.manager.connectToDevice(target, { timeout: this.options.connectTimeoutMs });
+      let elsewhere: Advertisement;
+      try {
+        const first = await Promise.race([connect.then((device) => ({ device })), moved.then((advertisement) => ({ advertisement }))]);
+        if ('device' in first) return first.device;
+        elsewhere = first.advertisement;
+      } finally {
+        stopListening();
+      }
+      // The cancelled connection rejects, and the rejection is dropped here.
+      connect.catch(() => undefined);
+      IoLog.info(`'${elsewhere.localName}' changed address from ${target} to ${elsewhere.platformId} during the connect. Connecting to the new address.`);
+      await this.abortConnect();
+      if (attempt.abandoned) {
+        throw new BleTransportError('The connect attempt was given up.');
+      }
+    }
+  }
+
+  private async connectCore(attempt: { readonly abandoned: boolean }): Promise<void> {
+    let device = await this.openDevice(attempt);
     this.device = device;
     this.disconnection?.remove();
     this.disconnection = device.onDisconnected(() => {

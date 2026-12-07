@@ -1,19 +1,27 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:blueconnect/blueconnect.dart';
 import 'package:torann/torann.dart';
 
-/// Two cross-wired in-memory peripherals for the loopback tests. The same
-/// double as `blueconnect/test/pipes.dart`; integration tests cannot import
-/// a package's test folder.
+/// Two cross-wired in-memory peripherals for the loopback tests. [dropped]
+/// disconnects a pipe as a device does when it ends the connection.
+/// [droppedDuringRead] does the same and fails the read in progress before
+/// any state is reported.
 final class LoopbackPipe implements BlePeripheral {
   LoopbackPipe._(this.mtu);
 
   final _inbound = ReceiveQueue();
+  final _states = StreamController<ConnectionState>.broadcast(sync: true);
   late LoopbackPipe _peer;
+  bool _connected = true;
+
+  /// Whether the pipe was connected when [close] was called; null before the
+  /// call.
+  bool? connectedAtClose;
 
   @override
   int mtu;
@@ -31,10 +39,20 @@ final class LoopbackPipe implements BlePeripheral {
       );
 
   @override
-  bool get isConnected => true;
+  bool get isConnected => _connected;
 
   @override
-  Stream<ConnectionState> get states => const Stream.empty();
+  Stream<ConnectionState> get states => _states.stream;
+
+  void dropped() {
+    _connected = false;
+    _states.add(ConnectionState.disconnected);
+  }
+
+  void droppedDuringRead() {
+    _connected = false;
+    _inbound.close(BleTransportException('disconnected'));
+  }
 
   static (LoopbackPipe, LoopbackPipe) pair({int mtu = 20}) {
     final a = LoopbackPipe._(mtu);
@@ -63,21 +81,35 @@ final class LoopbackPipe implements BlePeripheral {
   }
 
   @override
-  Future<void> close() async => _inbound.close(BleTransportException('closed'));
+  Future<void> close() async {
+    connectedAtClose ??= _connected;
+    _connected = false;
+    _inbound.close(BleTransportException('closed'));
+  }
 }
 
-typedef Handler = List<Response> Function(Request request);
+/// Answers one request. `raw` is the request as it was received, which an
+/// application request needs, because [Request] decodes only the id of one.
+/// Each element returned is one encoded response.
+typedef Handler = List<Uint8List> Function(Request request, Uint8List raw);
 
-/// A Verdigris responder on the far end of a [LoopbackPipe]. It runs Torann's
+/// A responder on the far end of a [LoopbackPipe]. It runs Torann's
 /// responder side of the handshake, XX or IK by the length of message 1, and
 /// answers each sealed request through [handler]. It runs on the device,
 /// because Torann's Dart API calls native code.
+///
+/// Before it answers `Close`, it calls [onClose] with the app's end of the
+/// pipe. Without [onClose] it disconnects that end, as the firmware ends the
+/// connection after `Close`.
 final class FakeDevice {
-  FakeDevice(this._pipe, this.identity, {Handler? handler}) : _handler = handler ?? echoHandler;
+  FakeDevice(this._pipe, this.identity, {Handler? handler, void Function(LoopbackPipe app)? onClose})
+      : _handler = handler ?? echoHandler,
+        _onClose = onClose ?? ((app) => app.dropped());
 
   final LoopbackPipe _pipe;
   final LinkIdentity identity;
   final Handler _handler;
+  final void Function(LoopbackPipe app) _onClose;
   final List<int> observedHandshakeLengths = [];
   String observedPattern = '';
 
@@ -86,29 +118,29 @@ final class FakeDevice {
   bool _stopped = false;
   Future<void>? _serving;
 
-  static Future<FakeDevice> create(LoopbackPipe pipe, {Handler? handler}) async => FakeDevice(pipe, await LinkIdentity.generate(), handler: handler);
+  static Future<FakeDevice> create(LoopbackPipe pipe, {Handler? handler, void Function(LoopbackPipe app)? onClose}) async =>
+      FakeDevice(pipe, await LinkIdentity.generate(), handler: handler, onClose: onClose);
 
-  static List<Response> echoHandler(Request request) {
+  /// Acknowledges the link commands, returns an MCUmgr frame as it was sent,
+  /// and answers an application request with the request's own fields, so
+  /// that a test reads back what it sent.
+  static List<Uint8List> echoHandler(Request request, Uint8List raw) {
     final response = Response()
       ..id = request.id
       ..status = Status.STATUS_OK;
     switch (request.whichOp()) {
-      case Request_Op.echo:
-        response.echo = EchoResponse()..payload = request.echo.payload;
-      case Request_Op.getSerialNumber:
-        response.name = NameResponse()..name = 'Verdigris 0042';
-      case Request_Op.pair:
-      case Request_Op.unpair:
+      case Request_Op.registerClient:
+      case Request_Op.unregisterClient:
       case Request_Op.enroll:
+      case Request_Op.close:
         response.ack = AckResponse();
-      case Request_Op.getLed:
-        response.led = LedResponse()..on = true;
-      case Request_Op.setLed:
-        response.led = LedResponse()..on = request.setLed.on;
-      default:
-        response.status = Status.STATUS_UNKNOWN_OP;
+      case Request_Op.mcumgr:
+        response.mcumgr = McuMgrResponse()..frame = request.mcumgr.frame;
+      case Request_Op.notSet:
+        final prefix = (Request()..id = request.id).writeToBuffer().length;
+        return [Uint8List.fromList([...response.writeToBuffer(), ...raw.sublist(prefix)])];
     }
-    return [response];
+    return [response.writeToBuffer()];
   }
 
   void start() {
@@ -122,7 +154,7 @@ final class FakeDevice {
   }
 
   Future<void> _serve() async {
-    final segments = SegmentLink(_pipe, VerdigrisPeripheral.maxFrame);
+    final segments = SegmentLink(_pipe, SecurePeripheral.maxFrame);
     final keyPair = await (await LinkProtocol.xx()).createKeyPair(identity.privateKey);
     try {
       while (!_stopped) {
@@ -171,9 +203,11 @@ final class FakeDevice {
             final (sealedType, sealed) = FrameType.split(await segments.read());
             if (sealedType == FrameType.handshake) break;
             if (sealedType != FrameType.encrypted) continue;
-            final request = Request.fromBuffer(await transport.readMessage(sealed));
-            for (final response in _handler(request)) {
-              await segments.write(FrameType.bundle(FrameType.encrypted, await transport.writeMessage(response.writeToBuffer())));
+            final plaintext = await transport.readMessage(sealed);
+            final request = Request.fromBuffer(plaintext);
+            if (request.whichOp() == Request_Op.close) _onClose(_pipe._peer);
+            for (final response in _handler(request, plaintext)) {
+              await segments.write(FrameType.bundle(FrameType.encrypted, await transport.writeMessage(response)));
             }
           }
         } finally {

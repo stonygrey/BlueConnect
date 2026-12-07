@@ -22,7 +22,7 @@
         <ApplicationId>com.stonygrey.zaffre</ApplicationId>
 
         <!-- Versions -->
-        <ApplicationDisplayVersion>2.1.0</ApplicationDisplayVersion>
+        <ApplicationDisplayVersion>3.0.0</ApplicationDisplayVersion>
         <ApplicationVersion>1</ApplicationVersion>
 
         <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">17.0</SupportedOSPlatformVersion>
@@ -50,12 +50,8 @@
         <!-- App Icon. Android's adaptive-icon mask crops the foreground to a
              center circle (only ~61% of the canvas is safe), so the artwork is
              scaled down there; other platforms show the full canvas. -->
-        <MauiIcon Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'"
-                  Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg"
-                  ForegroundScale="0.5" Color="#0014A8" />
-        <MauiIcon Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'android'"
-                  Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg"
-                  Color="#0014A8" />
+        <MauiIcon Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" ForegroundScale="0.5" Color="#0014A8" />
+        <MauiIcon Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) != 'android'" Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#0014A8" />
 
         <!-- Splash Screen -->
         <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#0014A8" BaseSize="128,128" />
@@ -93,7 +89,6 @@
         <PackageReference Include="BarcodeScanning.Native.Maui" Version="3.1.0" />
         <PackageReference Include="System.Reactive" Version="7.0.0" />
         <PackageReference Include="ReactiveUI.Blazor.Reactive" Version="24.1.0" />
-        <PackageReference Include="StonyGrey.McuMgr" Version="0.1.0" />
     </ItemGroup>
 
     <ItemGroup>
@@ -104,7 +99,7 @@
         <ProjectReference Include="..\StonyGrey\Shared\StonyGrey.Shared.csproj" />
         <ProjectReference Include="..\StonyGrey\BlueConnect\Abstractions\BlueConnect.Abstractions.csproj" />
         <ProjectReference Include="..\StonyGrey\BlueConnect\Core\BlueConnect.Core.csproj" />
-        <ProjectReference Include="..\StonyGrey\BlueConnect\Verdigris\BlueConnect.Verdigris.csproj" />
+        <ProjectReference Include="..\Zaffre.Core\Zaffre.Core.csproj" />
     </ItemGroup>
 
     <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' Or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">

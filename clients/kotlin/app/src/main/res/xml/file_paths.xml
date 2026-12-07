@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT -->
+<!-- The directories of the cache that the FileProvider of the manifest
+     gives out. link-log has the exported link log, which LinkLogCard shares.
+     soak has the CSV or PNG file of a soak run, which SoakChartCard shares.
+     advertisement has the hex of an advertisement, which the Raw page of
+     AdvertisementScreen shares. -->
+<paths>
+    <cache-path name="link-log" path="link-log/" />
+    <cache-path name="soak" path="soak/" />
+    <cache-path name="advertisement" path="advertisement/" />
+</paths>

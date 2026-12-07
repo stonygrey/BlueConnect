@@ -40,10 +40,17 @@ export class SecureLink {
   /** The peer's proven static key; available once the handshake has completed. */
   remoteStaticKey: Uint8Array | null = null;
 
+  /**
+   * With `logPlaintext` set, `send` logs each message before it is sealed and
+   * `receive` logs each one after it is opened, as `IoLog.plain` lines. A
+   * handshake message passes through neither method and has no plaintext
+   * line.
+   */
   constructor(
     peripheral: BlePeripheral,
     maxFrame: number,
-    private readonly security: LinkSecurity
+    private readonly security: LinkSecurity,
+    private readonly logPlaintext = false
   ) {
     this.segments = new SegmentLink(peripheral, maxFrame);
   }
@@ -108,6 +115,7 @@ export class SecureLink {
 
   async send(message: Uint8Array): Promise<void> {
     await this.establish();
+    if (this.logPlaintext) IoLog.io(IoLog.plain('write', message));
     const sealed = step(() => this.transport!.writeMessage(message));
     await this.writeTyped(FrameType.encrypted, sealed);
   }
@@ -117,14 +125,17 @@ export class SecureLink {
     for (;;) {
       const [type, payload] = await this.readTyped();
       if (type === FrameType.encrypted) {
+        let message: Uint8Array;
         try {
-          return this.transport!.readMessage(payload);
+          message = this.transport!.readMessage(payload);
         } catch (e) {
           if (e instanceof TorannError) {
             throw new LinkSecurityError('AEAD authentication failed; the frame was forged, corrupted, or replayed.', e);
           }
           throw e;
         }
+        if (this.logPlaintext) IoLog.io(IoLog.plain('read', message));
+        return message;
       }
       if (type === FrameType.plaintext) {
         throw new LinkSecurityError('Plaintext frame on a secure link.');
@@ -148,20 +159,20 @@ export class SecureLink {
     }
     const pin = this.security.pinnedPeerKey;
     if (pin !== null && !bytesEqual(remoteStatic, pin)) {
-      throw new LinkSecurityError("Peer's static key does not match the paired key.");
+      throw new LinkSecurityError("Peer's static key does not match the registered key.");
     }
   }
 
   private async writeTyped(type: number, payload: Uint8Array): Promise<void> {
     const bundled = FrameType.bundle(type, payload);
-    IoLog.info(IoLog.message('write', type, bundled));
+    IoLog.io(IoLog.message('write', type, bundled));
     await this.segments.write(bundled);
   }
 
   private async readTyped(): Promise<[number, Uint8Array]> {
     const bundled = await this.segments.read();
     const [type, payload] = FrameType.split(bundled);
-    IoLog.info(IoLog.message('read', type, bundled));
+    IoLog.io(IoLog.message('read', type, bundled));
     return [type, payload];
   }
 

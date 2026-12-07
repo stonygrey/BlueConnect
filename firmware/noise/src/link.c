@@ -3,12 +3,12 @@
  */
 
 /* Noise XX and IK responder on PSA Crypto. Buttons, LEDs, and the shell are in
- * pairing_ui. The optional client endorsement in XX message 3 is verified here
+ * registration_ui. The optional client endorsement in XX message 3 is verified here
  * and grants no privilege.
  */
 #include "link.h"
-#include "pairing_ui.h"
-#include "verdigris.h"
+#include "registration_ui.h"
+#include "gatt_service.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -27,11 +27,11 @@ LOG_MODULE_REGISTER(link);
 
 #define HASH_LEN 32
 
-/* How long Pair waits for the button. The host's
- * VerdigrisPeripheral.PairTimeout must be longer, so that the host is still
+/* How long Register waits for the button. The host's
+ * SecurePeripheral.RegisterTimeout must be longer, so that the host is still
  * waiting when the window closes.
  */
-#define PAIR_WINDOW_SECONDS 30
+#define REGISTRATION_WINDOW_SECONDS 30
 
 /* Handshake payloads are empty, except for an endorsement in XX message 3.
  * An empty payload is sealed from this address with a length of zero, so
@@ -71,7 +71,7 @@ static bool key_is_zero(const uint8_t key[LINK_KEY_LEN])
 	return acc == 0;
 }
 
-/* ---- Persistent identity and pin (settings: vg/sk, vg/pin_lo, vg/pin_hi) ---- */
+/* ---- Persistent identity and pin (settings: bc/sk, bc/pin_lo, bc/pin_hi) ---- */
 
 static uint8_t static_priv[LINK_KEY_LEN];
 static uint8_t static_pub[LINK_KEY_LEN];
@@ -87,8 +87,8 @@ static bool have_pin_hi;
 static uint8_t pin_en[LINK_KEY_LEN];
 static bool have_pin_en;
 /* How a slot was filled, stored as one byte. A USB-provisioned slot is locked:
- * no ceremony replaces it and Unpair does not clear it. An enrolled slot also
- * refuses the ceremony, but its occupant may Unpair it and a later Enroll
+ * no ceremony replaces it and Unregister does not clear it. An enrolled slot also
+ * refuses the ceremony, but its occupant may Unregister it and a later Enroll
  * replaces it.
  */
 #define LOCK_NONE 0
@@ -133,13 +133,13 @@ static int store_save(const char *key, const void *val, size_t len);
 static void store_delete(const char *key);
 static void adv_keys_refresh(void);
 
-/* ---- Pairing ceremony state ---- */
+/* ---- Registration ceremony state ---- */
 
-static K_SEM_DEFINE(pair_confirm, 0, 1);
+static K_SEM_DEFINE(registration_confirm, 0, 1);
 /* 0 = idle, otherwise LINK_PRIV_LOW / LINK_PRIV_HIGH for the armed window. */
-static atomic_t pair_armed;
-/* Valid after pair_confirm is given: 1 = matching privilege, 0 = mismatch. */
-static atomic_t pair_btn_ok;
+static atomic_t registration_armed;
+/* Valid after registration_confirm is given: 1 = matching privilege, 0 = mismatch. */
+static atomic_t registration_btn_ok;
 
 /* ---- Small PSA helpers ---- */
 
@@ -606,7 +606,7 @@ void link_reset(void)
 	destroy_key(&session.recv.key);
 	destroy_key(&session.send.key);
 	memset(&session, 0, sizeof(session));
-	atomic_clear(&pair_armed);
+	atomic_clear(&registration_armed);
 }
 
 bool link_session_active(void)
@@ -619,7 +619,7 @@ const uint8_t *link_remote_key(void)
 	return session.phase == HS_ESTABLISHED ? session.remote_static : NULL;
 }
 
-bool link_is_paired(void)
+bool link_is_registered(void)
 {
 	return have_pin_lo || have_pin_hi;
 }
@@ -765,8 +765,8 @@ static bool handshake_msg3(const uint8_t *in, size_t in_len)
 	}
 
 	/* Any proven key may hold a session. The dispatcher checks every
-	 * command against the key's slot, and an unknown key may only Pair. A
-	 * client with a mismatched pairing therefore gets an explicit error,
+	 * command against the key's slot, and an unknown key may only Register. A
+	 * client with a mismatched registration therefore gets an explicit error,
 	 * where a dropped frame would leave it to time out. An endorsement does
 	 * not change this.
 	 */
@@ -996,47 +996,47 @@ bool link_decrypt(const uint8_t *in, size_t in_len,
 	return true;
 }
 
-/* ---- Pairing ceremony ---- */
+/* ---- Registration ceremony ---- */
 
 enum link_privilege link_armed(void)
 {
-	return (enum link_privilege)atomic_get(&pair_armed);
+	return (enum link_privilege)atomic_get(&registration_armed);
 }
 
 void link_confirm(enum link_privilege pressed)
 {
-	int needed = atomic_get(&pair_armed);
+	int needed = atomic_get(&registration_armed);
 
 	if (needed == LINK_PRIV_NONE) {
 		return;
 	}
 
-	atomic_set(&pair_btn_ok, needed == (int)pressed ? 1 : 0);
-	k_sem_give(&pair_confirm);
+	atomic_set(&registration_btn_ok, needed == (int)pressed ? 1 : 0);
+	k_sem_give(&registration_confirm);
 }
 
-/* The privilege of a button pressed before any Pair request, and when. */
-static atomic_t pair_early;
-static int64_t pair_early_at;
+/* The privilege of a button pressed before any Register request, and when. */
+static atomic_t registration_early;
+static int64_t registration_early_at;
 
 void link_confirm_early(enum link_privilege pressed)
 {
-	pair_early_at = k_uptime_get();
-	atomic_set(&pair_early, pressed);
+	registration_early_at = k_uptime_get();
+	atomic_set(&registration_early, pressed);
 }
 
 /* Takes the early press, so that it confirms one request at most. It counts
- * when it was for the requested privilege and pairing mode has not run out.
+ * when it was for the requested privilege and registration mode has not run out.
  */
-static bool pair_confirmed_early(enum link_privilege privilege)
+static bool registration_confirmed_early(enum link_privilege privilege)
 {
-	enum link_privilege pressed = (enum link_privilege)atomic_set(&pair_early, LINK_PRIV_NONE);
+	enum link_privilege pressed = (enum link_privilege)atomic_set(&registration_early, LINK_PRIV_NONE);
 
 	return pressed == privilege &&
-	       (k_uptime_get() - pair_early_at) < VERDIGRIS_PAIRING_MODE_SECONDS * MSEC_PER_SEC;
+	       (k_uptime_get() - registration_early_at) < DEVICE_REGISTRATION_MODE_SECONDS * MSEC_PER_SEC;
 }
 
-enum link_pair_result link_pair(enum link_privilege privilege)
+enum link_register_result link_register(enum link_privilege privilege)
 {
 	uint8_t to_pin[LINK_KEY_LEN];
 	bool high = privilege == LINK_PRIV_HIGH;
@@ -1046,46 +1046,46 @@ enum link_pair_result link_pair(enum link_privilege privilege)
 	bool matched;
 
 	if (session.phase != HS_ESTABLISHED) {
-		return LINK_PAIR_NO_SESSION;
+		return LINK_REGISTER_NO_SESSION;
 	}
 
 	/* Snapshot now: disconnect (another thread) can zero session. */
 	memcpy(to_pin, session.remote_static, LINK_KEY_LEN);
 	if (key_is_zero(to_pin)) {
-		return LINK_PAIR_NO_SESSION;
+		return LINK_REGISTER_NO_SESSION;
 	}
 
 	if ((high ? lock_hi : lock_lo) != LOCK_NONE) {
-		LOG_WRN("Pair(%s) refused: slot is %s", high ? "high" : "low",
+		LOG_WRN("Register(%s) refused: slot is %s", high ? "high" : "low",
 			(high ? lock_hi : lock_lo) == LOCK_USB ? "provisioned over USB" : "enrolled");
-		return LINK_PAIR_LOCKED;
+		return LINK_REGISTER_LOCKED;
 	}
 
 	/* A pin made by the ceremony can be replaced by another ceremony. The
 	 * same key confirming again changes nothing.
 	 */
 	if (*have_slot && memcmp(slot, to_pin, LINK_KEY_LEN) != 0) {
-		LOG_INF("Pair(%s): replacing the existing occupant",
+		LOG_INF("Register(%s): replacing the existing occupant",
 			high ? "high" : "low");
 	}
 
-	if (pair_confirmed_early(privilege)) {
+	if (registration_confirmed_early(privilege)) {
 		/* The button was pressed before the request, so there is
 		 * nothing to wait for.
 		 */
-		LOG_INF("Pair(%s): confirmed by the earlier button press", high ? "high" : "low");
+		LOG_INF("Register(%s): confirmed by the earlier button press", high ? "high" : "low");
 		confirmed = true;
 		matched = true;
 	} else {
-		k_sem_reset(&pair_confirm);
-		atomic_set(&pair_btn_ok, 0);
-		atomic_set(&pair_armed, high ? LINK_PRIV_HIGH : LINK_PRIV_LOW);
-		LOG_INF("Pairing window open (%s privilege)", high ? "HIGH" : "low");
-		pairing_ui_window_begin(privilege);
+		k_sem_reset(&registration_confirm);
+		atomic_set(&registration_btn_ok, 0);
+		atomic_set(&registration_armed, high ? LINK_PRIV_HIGH : LINK_PRIV_LOW);
+		LOG_INF("Registration window open (%s privilege)", high ? "HIGH" : "low");
+		registration_ui_window_begin(privilege);
 
-		for (int slice = 0; slice < PAIR_WINDOW_SECONDS * 4; slice++) {
-			pairing_ui_window_tick(slice, high);
-			if (k_sem_take(&pair_confirm, K_MSEC(250)) == 0) {
+		for (int slice = 0; slice < REGISTRATION_WINDOW_SECONDS * 4; slice++) {
+			registration_ui_window_tick(slice, high);
+			if (k_sem_take(&registration_confirm, K_MSEC(250)) == 0) {
 				confirmed = true;
 				break;
 			}
@@ -1094,34 +1094,34 @@ enum link_pair_result link_pair(enum link_privilege privilege)
 			}
 		}
 
-		matched = atomic_get(&pair_btn_ok) != 0;
+		matched = atomic_get(&registration_btn_ok) != 0;
 
-		atomic_set(&pair_armed, 0);
-		pairing_ui_window_end();
+		atomic_set(&registration_armed, 0);
+		registration_ui_window_end();
 	}
 
 	if (!confirmed || session.phase != HS_ESTABLISHED) {
-		LOG_WRN("Pairing window expired unconfirmed");
-		return LINK_PAIR_UNCONFIRMED;
+		LOG_WRN("Registration window expired unconfirmed");
+		return LINK_REGISTER_UNCONFIRMED;
 	}
 
 	if (!matched) {
-		LOG_WRN("Pair(%s) refused: privilege confirmation mismatch",
+		LOG_WRN("Register(%s) refused: privilege confirmation mismatch",
 			high ? "high" : "low");
-		return LINK_PAIR_TIER_MISMATCH;
+		return LINK_REGISTER_TIER_MISMATCH;
 	}
 
 	memcpy(slot, to_pin, LINK_KEY_LEN);
 	*have_slot = true;
-	store_save(high ? "vg/pin_hi" : "vg/pin_lo", slot, LINK_KEY_LEN);
+	store_save(high ? "bc/pin_hi" : "bc/pin_lo", slot, LINK_KEY_LEN);
 	adv_keys_refresh();
-	verdigris_set_pairing_mode(false);
-	verdigris_set_secured(secured_flags());
-	LOG_INF("Paired: client key pinned (%s privilege)", high ? "HIGH" : "low");
-	return LINK_PAIR_OK;
+	device_set_registration_mode(false);
+	device_set_secured(secured_flags());
+	LOG_INF("Registered: client key pinned (%s privilege)", high ? "HIGH" : "low");
+	return LINK_REGISTER_OK;
 }
 
-bool link_unpair_slot(enum link_privilege privilege)
+bool link_unregister_slot(enum link_privilege privilege)
 {
 	if ((privilege == LINK_PRIV_HIGH && lock_hi == LOCK_USB) ||
 	    (privilege == LINK_PRIV_LOW && lock_lo == LOCK_USB)) {
@@ -1136,26 +1136,26 @@ bool link_unpair_slot(enum link_privilege privilege)
 	if (privilege == LINK_PRIV_HIGH && have_pin_hi) {
 		have_pin_hi = false;
 		memset(pin_hi, 0, sizeof(pin_hi));
-		store_delete("vg/pin_hi");
+		store_delete("bc/pin_hi");
 		if (lock_hi != LOCK_NONE) {
 			lock_hi = LOCK_NONE;
-			store_delete("vg/lock_hi");
+			store_delete("bc/lock_hi");
 		}
 	} else if (privilege == LINK_PRIV_LOW && have_pin_lo) {
 		have_pin_lo = false;
 		memset(pin_lo, 0, sizeof(pin_lo));
-		store_delete("vg/pin_lo");
+		store_delete("bc/pin_lo");
 		if (lock_lo != LOCK_NONE) {
 			lock_lo = LOCK_NONE;
-			store_delete("vg/lock_lo");
+			store_delete("bc/lock_lo");
 		}
 	} else {
 		return true; /* nothing pinned: an idempotent no-op */
 	}
 
 	adv_keys_refresh();
-	verdigris_set_secured(secured_flags());
-	LOG_INF("Unpaired: %s slot cleared", privilege == LINK_PRIV_HIGH ? "high" : "low");
+	device_set_secured(secured_flags());
+	LOG_INF("Unregistered: %s slot cleared", privilege == LINK_PRIV_HIGH ? "high" : "low");
 	return true;
 }
 
@@ -1168,7 +1168,7 @@ void link_clear_slot(enum link_privilege privilege)
 		if (have_pin_en) {
 			have_pin_en = false;
 			memset(pin_en, 0, sizeof(pin_en));
-			store_delete("vg/pin_en");
+			store_delete("bc/pin_en");
 			LOG_INF("Enrollment key cleared");
 		}
 		return;
@@ -1176,16 +1176,16 @@ void link_clear_slot(enum link_privilege privilege)
 	if (privilege == LINK_PRIV_HIGH) {
 		if (lock_hi != LOCK_NONE) {
 			lock_hi = LOCK_NONE;
-			store_delete("vg/lock_hi");
+			store_delete("bc/lock_hi");
 		}
 	} else if (lock_lo != LOCK_NONE) {
 		lock_lo = LOCK_NONE;
-		store_delete("vg/lock_lo");
+		store_delete("bc/lock_lo");
 	}
-	link_unpair_slot(privilege);
+	link_unregister_slot(privilege);
 }
 
-void link_unpair(void)
+void link_unregister(void)
 {
 	link_clear_slot(LINK_PRIV_LOW);
 	link_clear_slot(LINK_PRIV_HIGH);
@@ -1227,7 +1227,7 @@ bool link_set_pin(enum link_privilege privilege, const uint8_t key[LINK_KEY_LEN]
 	if (privilege == LINK_PRIV_ENROLL) {
 		memcpy(pin_en, key, LINK_KEY_LEN);
 		have_pin_en = true;
-		store_save("vg/pin_en", key, LINK_KEY_LEN);
+		store_save("bc/pin_en", key, LINK_KEY_LEN);
 		LOG_INF("Provisioned: enrollment key pinned over USB");
 		return true;
 	}
@@ -1240,10 +1240,10 @@ bool link_set_pin(enum link_privilege privilege, const uint8_t key[LINK_KEY_LEN]
 		have_pin_lo = true;
 		lock_lo = LOCK_USB;
 	}
-	store_save(high ? "vg/pin_hi" : "vg/pin_lo", key, LINK_KEY_LEN);
-	store_save(high ? "vg/lock_hi" : "vg/lock_lo", &usb, 1);
+	store_save(high ? "bc/pin_hi" : "bc/pin_lo", key, LINK_KEY_LEN);
+	store_save(high ? "bc/lock_hi" : "bc/lock_lo", &usb, 1);
 	adv_keys_refresh();
-	verdigris_set_secured(secured_flags());
+	device_set_secured(secured_flags());
 	LOG_INF("Provisioned: client key pinned over USB (%s privilege)",
 		high ? "HIGH" : "low");
 	return true;
@@ -1267,11 +1267,11 @@ bool link_enroll(const uint8_t key[LINK_KEY_LEN])
 	memcpy(pin_lo, key, LINK_KEY_LEN);
 	have_pin_lo = true;
 	lock_lo = LOCK_ENROLLED;
-	store_save("vg/pin_lo", pin_lo, LINK_KEY_LEN);
-	store_save("vg/lock_lo", &enrolled, 1);
+	store_save("bc/pin_lo", pin_lo, LINK_KEY_LEN);
+	store_save("bc/lock_lo", &enrolled, 1);
 	adv_keys_refresh();
-	verdigris_set_pairing_mode(false);
-	verdigris_set_secured(secured_flags());
+	device_set_registration_mode(false);
+	device_set_secured(secured_flags());
 	LOG_INF("Enrolled: client key pinned (low privilege)");
 	return true;
 }
@@ -1299,7 +1299,7 @@ bool link_set_ca_root(const uint8_t root[LINK_KEY_LEN])
 
 	memcpy(ca_root, root, LINK_KEY_LEN);
 	have_ca_root = true;
-	store_save("vg/ca_root", ca_root, LINK_KEY_LEN);
+	store_save("bc/ca_root", ca_root, LINK_KEY_LEN);
 	LOG_INF("Endorsement CA root provisioned over USB");
 	return true;
 }
@@ -1312,7 +1312,7 @@ void link_clear_ca_root(void)
 
 	have_ca_root = false;
 	memset(ca_root, 0, sizeof(ca_root));
-	store_delete("vg/ca_root");
+	store_delete("bc/ca_root");
 	LOG_INF("Endorsement CA root cleared");
 }
 
@@ -1454,43 +1454,43 @@ static int store_export(int (*cb)(const char *name, const void *val, size_t val_
 	int rc;
 
 	if (have_identity) {
-		rc = cb("vg/sk", static_priv, LINK_KEY_LEN);
+		rc = cb("bc/sk", static_priv, LINK_KEY_LEN);
 		if (rc) {
 			return rc;
 		}
 	}
 	if (have_pin_lo) {
-		rc = cb("vg/pin_lo", pin_lo, LINK_KEY_LEN);
+		rc = cb("bc/pin_lo", pin_lo, LINK_KEY_LEN);
 		if (rc) {
 			return rc;
 		}
 	}
 	if (have_pin_hi) {
-		rc = cb("vg/pin_hi", pin_hi, LINK_KEY_LEN);
+		rc = cb("bc/pin_hi", pin_hi, LINK_KEY_LEN);
 		if (rc) {
 			return rc;
 		}
 	}
 	if (have_pin_en) {
-		rc = cb("vg/pin_en", pin_en, LINK_KEY_LEN);
+		rc = cb("bc/pin_en", pin_en, LINK_KEY_LEN);
 		if (rc) {
 			return rc;
 		}
 	}
 	if (lock_lo != LOCK_NONE) {
-		rc = cb("vg/lock_lo", &lock_lo, 1);
+		rc = cb("bc/lock_lo", &lock_lo, 1);
 		if (rc) {
 			return rc;
 		}
 	}
 	if (lock_hi != LOCK_NONE) {
-		rc = cb("vg/lock_hi", &lock_hi, 1);
+		rc = cb("bc/lock_hi", &lock_hi, 1);
 		if (rc) {
 			return rc;
 		}
 	}
 	if (have_ca_root) {
-		rc = cb("vg/ca_root", ca_root, LINK_KEY_LEN);
+		rc = cb("bc/ca_root", ca_root, LINK_KEY_LEN);
 		if (rc) {
 			return rc;
 		}
@@ -1509,7 +1509,7 @@ static int store_commit(void)
 	return 0;
 }
 
-SETTINGS_STATIC_HANDLER_DEFINE(link_settings, "vg", NULL, store_set, store_commit,
+SETTINGS_STATIC_HANDLER_DEFINE(link_settings, "bc", NULL, store_set, store_commit,
 			       store_export);
 
 static void derive_public_key(void)
@@ -1552,9 +1552,9 @@ bool link_keygen(bool force)
 	memcpy(static_pub, pub, LINK_KEY_LEN);
 	memset(priv, 0, sizeof(priv));
 	have_identity = true;
-	store_save("vg/sk", static_priv, LINK_KEY_LEN);
+	store_save("bc/sk", static_priv, LINK_KEY_LEN);
 	adv_keys_refresh();
-	verdigris_set_secured(secured_flags());
+	device_set_secured(secured_flags());
 	LOG_INF("Rotated the device identity; pinned phones will fail the pin check next session");
 	return true;
 }
@@ -1587,18 +1587,18 @@ void link_init(void)
 		psa_destroy_key(id);
 
 		have_identity = true;
-		if (store_save("vg/sk", static_priv, LINK_KEY_LEN) == 0) {
+		if (store_save("bc/sk", static_priv, LINK_KEY_LEN) == 0) {
 			LOG_INF("Generated and stored device link identity");
 		} else {
-			LOG_ERR("Generated a RAM-only identity; pairing will not survive reset");
+			LOG_ERR("Generated a RAM-only identity; registration will not survive reset");
 		}
 	} else {
 		derive_public_key();
 	}
 
 	adv_keys_refresh();
-	verdigris_set_secured(secured_flags());
-	LOG_INF("Link security ready; pub=%02X%02X%02X%02X... paired lo=%s hi=%s ca=%s",
+	device_set_secured(secured_flags());
+	LOG_INF("Link security ready; pub=%02X%02X%02X%02X... registered lo=%s hi=%s ca=%s",
 		static_pub[0], static_pub[1], static_pub[2], static_pub[3],
 		have_pin_lo ? "yes" : "no", have_pin_hi ? "yes" : "no",
 		have_ca_root ? "yes" : "no");

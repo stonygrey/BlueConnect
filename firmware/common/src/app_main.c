@@ -6,7 +6,7 @@
  */
 
 /** @file
- *  @brief Nordic UART Service sample, extended into the Verdigris firmware.
+ *  @brief Nordic UART Service sample, extended into the BlueConnect firmware.
  *  The app supplies link_app_init() (link_iface.h) from its src/main.c.
  */
 #include <uart_async_adapter.h>
@@ -24,7 +24,7 @@
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/hci.h>
 
-#ifndef CONFIG_VERDIGRIS
+#ifndef CONFIG_BLUECONNECT
 #include <bluetooth/services/nus.h>
 #endif
 
@@ -37,8 +37,8 @@
 
 #include <zephyr/logging/log.h>
 
-#ifdef CONFIG_VERDIGRIS
-#include "verdigris.h"
+#ifdef CONFIG_BLUECONNECT
+#include "gatt_service.h"
 #include "link_iface.h"
 #include <zephyr/random/random.h>
 #endif
@@ -88,7 +88,7 @@ struct uart_data_t {
 static K_FIFO_DEFINE(fifo_uart_tx_data);
 static K_FIFO_DEFINE(fifo_uart_rx_data);
 
-#ifdef CONFIG_VERDIGRIS
+#ifdef CONFIG_BLUECONNECT
 /* The advertisement has one layout in every state: flags, then manufacturer
  * data with the company id (2 bytes), status (1), format version (1), a
  * low-slot token (8), and a high-slot token (8).
@@ -98,7 +98,16 @@ static K_FIFO_DEFINE(fifo_uart_rx_data);
  * slot is pinned and bit 1 when the high slot is. A token lets the client
  * pinned in that slot recognize the device (link_adv_tokens).
  *
- * The scan response carries the service UUID and, in pairing mode only, the
+ * Status bits 7 to 5 are the model code, CONFIG_BLUECONNECT_MODEL, which each
+ * file under firmware/noise/boards sets. A client shows the kit's name from it.
+ * Code 0 states no model. Bits 4 to 2 are reserved and sent as 0.
+ *
+ * The format version stays 1 with the model code added. The length and the
+ * offsets are the same, and every client tests bits 0 and 1 of the status
+ * byte singly, so a client built before the model code reads this
+ * advertisement as it read the old one.
+ *
+ * The scan response carries the service UUID and, in registration mode only, the
  * serial number as the local name.
  *
  * The tokens are redrawn with every new address, and the address is redrawn
@@ -108,32 +117,44 @@ static K_FIFO_DEFINE(fifo_uart_rx_data);
 #define ADV_FORMAT_VERSION 0x01
 #define ADV_MSD_STATUS 2
 #define ADV_MSD_TOKENS 4
-#define PAIRING_MODE_SECONDS VERDIGRIS_PAIRING_MODE_SECONDS
+#define ADV_STATUS_MODEL_SHIFT 5
+#define REGISTRATION_MODE_SECONDS DEVICE_REGISTRATION_MODE_SECONDS
 
-static uint8_t verdigris_msd[ADV_MSD_TOKENS + LINK_ADV_TOKENS_LEN] = {
-	0xff, 0xff, 0x00, ADV_FORMAT_VERSION,
+static uint8_t adv_msd[ADV_MSD_TOKENS + LINK_ADV_TOKENS_LEN] = {
+	PRODUCT_COMPANY_ID & 0xff, PRODUCT_COMPANY_ID >> 8, 0x00, ADV_FORMAT_VERSION,
 };
 /* The serial number as advertised: up to five digits. */
-static char verdigris_name[8];
-static uint16_t verdigris_serial_number;
+static char adv_local_name[8];
+static uint16_t device_serial_number;
 static bool have_serial_number;
+/* The advertising interval in milliseconds. adv_work reads it when it creates
+ * the advertising set.
+ */
+static uint16_t device_adv_interval_ms = DEVICE_ADV_INTERVAL_DEFAULT_MS;
 
 static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
-	BT_DATA(BT_DATA_MANUFACTURER_DATA, verdigris_msd, sizeof(verdigris_msd)),
+	BT_DATA(BT_DATA_MANUFACTURER_DATA, adv_msd, sizeof(adv_msd)),
 };
 
 static struct bt_data sd[] = {
-	BT_DATA_BYTES(BT_DATA_UUID128_ALL, VERDIGRIS_SVC_UUID_VAL),
-	BT_DATA(BT_DATA_NAME_COMPLETE, verdigris_name, 0),
+	BT_DATA_BYTES(BT_DATA_UUID128_ALL, LINK_SVC_UUID_VAL),
+	BT_DATA(BT_DATA_NAME_COMPLETE, adv_local_name, 0),
 };
 
 /* Written from the command, shell, and button threads; read by adv_work on
- * the system work queue, which makes every advertising call.
+ * the system work queue, which makes every advertising call. adv_status has
+ * the two slot bits only, so 0 means that no slot is pinned. The model code is
+ * added where the status byte is written (adv_refresh_data).
  */
 static atomic_t adv_status;
-static atomic_t adv_pairing_mode;
+static atomic_t adv_registration_mode;
 static atomic_t adv_readdress;
+/* 0 until main() has run settings_load(). advertising_start() submits no work
+ * before then, so a settings handler that calls a setter in this file changes
+ * the value only, and the first advertising set is created with it.
+ */
+static atomic_t adv_allowed;
 static struct bt_le_ext_adv *adv_set;
 
 static void advertising_start(void);
@@ -144,70 +165,75 @@ static void adv_changed(void)
 	advertising_start();
 }
 
-/* Pairing mode started or ended. A device with no slot pinned shows its name
+/* Registration mode started or ended. A device with no slot pinned shows its name
  * either way, so its advertisement does not change and it keeps its address.
  */
-static void pairing_mode_changed(void)
+static void registration_mode_changed(void)
 {
 	if (atomic_get(&adv_status) != 0) {
 		adv_changed();
 	}
 }
 
-static void pairing_mode_expired(struct k_work *work)
+static void registration_mode_expired(struct k_work *work)
 {
 	ARG_UNUSED(work);
 
-	if (atomic_set(&adv_pairing_mode, 0)) {
-		LOG_INF("Pairing mode ended");
-		pairing_mode_changed();
+	if (atomic_set(&adv_registration_mode, 0)) {
+		LOG_INF("Registration mode ended");
+		registration_mode_changed();
 	}
 }
 
-static K_WORK_DELAYABLE_DEFINE(pairing_mode_work, pairing_mode_expired);
+static K_WORK_DELAYABLE_DEFINE(registration_mode_work, registration_mode_expired);
 
-void verdigris_set_pairing_mode(bool on)
+void device_set_registration_mode(bool on)
 {
 	if (on) {
-		k_work_reschedule(&pairing_mode_work, K_SECONDS(PAIRING_MODE_SECONDS));
-		if (!atomic_set(&adv_pairing_mode, 1)) {
-			LOG_INF("Pairing mode: advertising the serial number for %d s",
-				PAIRING_MODE_SECONDS);
-			pairing_mode_changed();
+		k_work_reschedule(&registration_mode_work, K_SECONDS(REGISTRATION_MODE_SECONDS));
+		if (!atomic_set(&adv_registration_mode, 1)) {
+			LOG_INF("Registration mode: advertising the serial number for %d s",
+				REGISTRATION_MODE_SECONDS);
+			registration_mode_changed();
 		}
 	} else {
-		k_work_cancel_delayable(&pairing_mode_work);
-		if (atomic_set(&adv_pairing_mode, 0)) {
-			LOG_INF("Pairing mode ended");
-			pairing_mode_changed();
+		k_work_cancel_delayable(&registration_mode_work);
+		if (atomic_set(&adv_registration_mode, 0)) {
+			LOG_INF("Registration mode ended");
+			registration_mode_changed();
 		}
 	}
 }
 
-bool verdigris_pairing_mode(void)
+bool device_registration_mode(void)
 {
-	return atomic_get(&adv_pairing_mode) || atomic_get(&adv_status) == 0;
+	return atomic_get(&adv_registration_mode) || atomic_get(&adv_status) == 0;
 }
 
-uint16_t verdigris_serial_number_get(void)
+uint16_t device_serial_number_get(void)
 {
-	return verdigris_serial_number;
+	return device_serial_number;
 }
 
-void verdigris_serial_number_set(uint16_t serial_number)
+uint16_t device_adv_interval_ms_get(void)
 {
-	verdigris_serial_number = serial_number;
-	have_serial_number = true;
-	(void)settings_save_one("vgc/serial", &verdigris_serial_number,
-				sizeof(verdigris_serial_number));
-	LOG_INF("Serial number changed to %04u", verdigris_serial_number);
+	return device_adv_interval_ms;
+}
+
+/* adv_changed() makes adv_work delete the advertising set and create it again
+ * with the new interval.
+ */
+void device_adv_interval_ms_set(uint16_t interval_ms)
+{
+	device_adv_interval_ms = interval_ms;
+	LOG_INF("Advertising interval set to %u ms", device_adv_interval_ms);
 	adv_changed();
 }
 
 /* Sets the status bits (bit 0 low, bit 1 high). Also called when a slot changes
  * occupant, which changes its token key.
  */
-void verdigris_set_secured(uint8_t flags)
+void device_set_secured(uint8_t flags)
 {
 	atomic_set(&adv_status, flags);
 	adv_changed();
@@ -215,27 +241,28 @@ void verdigris_set_secured(uint8_t flags)
 
 static int chassis_setting(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
 {
-	if (strcmp(name, "serial") == 0 && len == sizeof(verdigris_serial_number) &&
-	    read_cb(cb_arg, &verdigris_serial_number, len) == (ssize_t)len) {
+	if (strcmp(name, "serial") == 0 && len == sizeof(device_serial_number) &&
+	    read_cb(cb_arg, &device_serial_number, len) == (ssize_t)len) {
 		have_serial_number = true;
 	}
 
 	return 0;
 }
 
-SETTINGS_STATIC_HANDLER_DEFINE(vg_chassis, "vgc", NULL, chassis_setting, NULL, NULL);
+SETTINGS_STATIC_HANDLER_DEFINE(bcd_settings, "bcd", NULL, chassis_setting, NULL, NULL);
 
 /* Draws new tokens and applies the current status and name visibility. */
 static void adv_refresh_data(void)
 {
-	bool named = verdigris_pairing_mode();
+	bool named = device_registration_mode();
 	int err;
 
-	verdigris_msd[ADV_MSD_STATUS] = (uint8_t)atomic_get(&adv_status);
-	link_adv_tokens(&verdigris_msd[ADV_MSD_TOKENS]);
+	adv_msd[ADV_MSD_STATUS] = (uint8_t)atomic_get(&adv_status) |
+					(CONFIG_BLUECONNECT_MODEL << ADV_STATUS_MODEL_SHIFT);
+	link_adv_tokens(&adv_msd[ADV_MSD_TOKENS]);
 
-	snprintf(verdigris_name, sizeof(verdigris_name), "%04u", verdigris_serial_number);
-	sd[1].data_len = strlen(verdigris_name);
+	snprintf(adv_local_name, sizeof(adv_local_name), "%04u", device_serial_number);
+	sd[1].data_len = strlen(adv_local_name);
 
 	err = bt_le_ext_adv_set_data(adv_set, ad, ARRAY_SIZE(ad), sd, named ? 2 : 1);
 	if (err) {
@@ -252,7 +279,7 @@ static bool adv_rpa_expired(struct bt_le_ext_adv *adv)
 {
 	ARG_UNUSED(adv);
 
-	if (verdigris_pairing_mode()) {
+	if (device_registration_mode()) {
 		return false;
 	}
 
@@ -263,6 +290,20 @@ static bool adv_rpa_expired(struct bt_le_ext_adv *adv)
 static const struct bt_le_ext_adv_cb adv_cb = {
 	.rpa_expired = adv_rpa_expired,
 };
+
+/* The LEDs that the registration UI writes for the time being, as BIT(DK_LEDn). */
+static atomic_t leds_suspended;
+
+void device_leds_suspend(uint32_t leds)
+{
+	atomic_or(&leds_suspended, leds);
+}
+
+/* main() writes both LEDs again on its next pass, at most 250 ms later. */
+void device_leds_resume(uint32_t leds)
+{
+	atomic_and(&leds_suspended, ~leds);
+}
 #else
 static const struct bt_data ad[] = {
 	BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
@@ -424,7 +465,7 @@ static bool uart_test_async_api(const struct device *dev)
 	return (api->callback_set != NULL);
 }
 
-/* Unused in Verdigris mode (the shell owns the UART). */
+/* Unused with CONFIG_BLUECONNECT (the shell owns the UART). */
 static int __maybe_unused uart_init(void)
 {
 	int err;
@@ -519,7 +560,7 @@ static int __maybe_unused uart_init(void)
 	return err;
 }
 
-#ifdef CONFIG_VERDIGRIS
+#ifdef CONFIG_BLUECONNECT
 /* Legacy PDUs through the extended advertising API, which reports address
  * rotation (rpa_expired). Deleting and recreating the set gives a new address
  * on demand.
@@ -541,8 +582,13 @@ static void adv_work_handler(struct k_work *work)
 	}
 
 	if (!adv_set) {
+		/* The interval in units of 0.625 ms, rounded down. */
+		uint32_t interval = (uint32_t)device_adv_interval_ms * 8 / 5;
+
 		atomic_set(&adv_readdress, 0);
-		err = bt_le_ext_adv_create(BT_LE_ADV_CONN_FAST_2, &adv_cb, &adv_set);
+		err = bt_le_ext_adv_create(
+			BT_LE_ADV_PARAM(BT_LE_ADV_OPT_CONN, interval, interval, NULL), &adv_cb,
+			&adv_set);
 		if (err) {
 			LOG_ERR("Advertising set create failed (err %d)", err);
 			return;
@@ -561,8 +607,8 @@ static void adv_work_handler(struct k_work *work)
 		return;
 	}
 
-	LOG_INF("Advertising (status 0x%02x, %s)", verdigris_msd[ADV_MSD_STATUS],
-		verdigris_pairing_mode() ? "named" : "anonymous");
+	LOG_INF("Advertising (status 0x%02x, %s)", adv_msd[ADV_MSD_STATUS],
+		device_registration_mode() ? "named" : "anonymous");
 }
 #else
 static void adv_work_handler(struct k_work *work)
@@ -582,7 +628,22 @@ static K_WORK_DEFINE(adv_work, adv_work_handler);
 
 static void advertising_start(void)
 {
-	k_work_submit(&adv_work);
+	if (atomic_get(&adv_allowed)) {
+		k_work_submit(&adv_work);
+	}
+}
+
+/* The connection LED is on while a central is connected. On a kit with two
+ * LEDs the registration UI writes this LED at times, and it is then left as it is.
+ */
+static void con_led_write(void)
+{
+#ifdef CONFIG_BLUECONNECT
+	if (atomic_get(&leds_suspended) & BIT(CON_STATUS_LED)) {
+		return;
+	}
+#endif
+	dk_set_led(CON_STATUS_LED, current_conn != NULL);
 }
 
 static void connected(struct bt_conn *conn, uint8_t err)
@@ -599,7 +660,11 @@ static void connected(struct bt_conn *conn, uint8_t err)
 
 	current_conn = bt_conn_ref(conn);
 
-	dk_set_led_on(CON_STATUS_LED);
+	con_led_write();
+
+#ifdef CONFIG_BLUECONNECT
+	gatt_service_connected();
+#endif
 }
 
 static void disconnected(struct bt_conn *conn, uint8_t reason)
@@ -618,11 +683,11 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 	if (current_conn) {
 		bt_conn_unref(current_conn);
 		current_conn = NULL;
-		dk_set_led_off(CON_STATUS_LED);
+		con_led_write();
 	}
 
-#ifdef CONFIG_VERDIGRIS
-	verdigris_reset();
+#ifdef CONFIG_BLUECONNECT
+	gatt_service_reset();
 #endif
 }
 
@@ -678,11 +743,7 @@ static void auth_passkey_confirm(struct bt_conn *conn, unsigned int passkey)
 
 	LOG_INF("Passkey for %s: %06u", addr, passkey);
 
-	if (IS_ENABLED(CONFIG_SOC_SERIES_NRF54H) || IS_ENABLED(CONFIG_SOC_SERIES_NRF54L)) {
-		LOG_INF("Press Button 0 to confirm, Button 1 to reject.");
-	} else {
-		LOG_INF("Press Button 1 to confirm, Button 2 to reject.");
-	}
+	LOG_INF("Press the first button to confirm, the second button to reject.");
 }
 
 
@@ -726,7 +787,7 @@ static struct bt_conn_auth_info_cb conn_auth_info_callbacks = {
 	.pairing_complete = pairing_complete,
 	.pairing_failed = pairing_failed
 };
-#elif defined(CONFIG_VERDIGRIS)
+#elif defined(CONFIG_BLUECONNECT)
 /* SMP is compiled in only because Zephyr's privacy feature needs it. Every
  * pairing request is refused, so no bond is made.
  */
@@ -748,7 +809,7 @@ static struct bt_conn_auth_cb conn_auth_callbacks;
 static struct bt_conn_auth_info_cb conn_auth_info_callbacks;
 #endif
 
-#ifndef CONFIG_VERDIGRIS
+#ifndef CONFIG_BLUECONNECT
 static void bt_receive_cb(struct bt_conn *conn, const uint8_t *const data,
 			  uint16_t len)
 {
@@ -798,7 +859,7 @@ static void bt_receive_cb(struct bt_conn *conn, const uint8_t *const data,
 static struct bt_nus_cb nus_cb = {
 	.received = bt_receive_cb,
 };
-#endif /* !CONFIG_VERDIGRIS */
+#endif /* !CONFIG_BLUECONNECT */
 
 void error(void)
 {
@@ -865,8 +926,8 @@ int main(void)
 
 	configure_gpio();
 
-#ifndef CONFIG_VERDIGRIS
-	/* In Verdigris mode the UART belongs to the shell. The NUS bridge is
+#ifndef CONFIG_BLUECONNECT
+	/* With CONFIG_BLUECONNECT the UART belongs to the shell. The NUS bridge is
 	 * stock mode only.
 	 */
 	err = uart_init();
@@ -887,7 +948,7 @@ int main(void)
 		LOG_ERR("Failed to register authorization info callbacks. (err: %d)", err);
 		return 0;
 	}
-#elif defined(CONFIG_VERDIGRIS)
+#elif defined(CONFIG_BLUECONNECT)
 	err = bt_conn_auth_cb_register(&conn_auth_callbacks);
 	if (err) {
 		LOG_ERR("Failed to register the pairing refusal. (err: %d)", err);
@@ -907,25 +968,26 @@ int main(void)
 	if (IS_ENABLED(CONFIG_SETTINGS)) {
 		settings_load();
 	}
+	atomic_set(&adv_allowed, 1);
 
-#ifdef CONFIG_VERDIGRIS
+#ifdef CONFIG_BLUECONNECT
 	/* settings_load() has restored the serial number, if one was stored.
 	 * It is drawn once and persisted, so it survives power cycles.
 	 */
 	if (!have_serial_number) {
-		verdigris_serial_number = sys_rand32_get() % 10000;
+		device_serial_number = sys_rand32_get() % 10000;
 		have_serial_number = true;
-		(void)settings_save_one("vgc/serial", &verdigris_serial_number,
-					sizeof(verdigris_serial_number));
+		(void)settings_save_one("bcd/serial", &device_serial_number,
+					sizeof(device_serial_number));
 	}
-	LOG_INF("Serial number %04u", verdigris_serial_number);
+	LOG_INF("Serial number %04u", device_serial_number);
 
 	/* settings_load() has restored the app's persisted credentials, if any. */
-	verdigris_init();
+	gatt_service_init();
 	link_app_init();
 #endif
 
-#ifndef CONFIG_VERDIGRIS
+#ifndef CONFIG_BLUECONNECT
 	err = bt_nus_init(&nus_cb);
 	if (err) {
 		LOG_ERR("Failed to initialize UART service (err: %d)", err);
@@ -936,17 +998,28 @@ int main(void)
 	advertising_start();
 
 	for (;;) {
-#ifdef CONFIG_VERDIGRIS
-		/* This LED flashes while a button press keeps the device in
-		 * pairing mode. It also blinks while Button 1 is held.
-		 * Otherwise it shows the state set by SetLed.
+#ifdef CONFIG_BLUECONNECT
+		/* The status LED flashes while a button press keeps the device
+		 * in registration mode. Otherwise it is off.
+		 * Neither is written while the registration UI has the LED
+		 * suspended. Each pass also writes the connection LED, so that
+		 * both LEDs show their own state again after
+		 * device_leds_resume().
 		 */
-		if (atomic_get(&adv_pairing_mode) || (dk_get_buttons() & DK_BTN1_MSK)) {
-			dk_set_led(RUN_STATUS_LED, (++blink_status) % 2);
+		bool run_led_free = !(atomic_get(&leds_suspended) & BIT(RUN_STATUS_LED));
+
+		con_led_write();
+		if (atomic_get(&adv_registration_mode)) {
+			blink_status++;
+			if (run_led_free) {
+				dk_set_led(RUN_STATUS_LED, blink_status % 2);
+			}
 			k_sleep(K_MSEC(RUN_LED_BLINK_INTERVAL / 4));
 		} else {
 			blink_status = 0;
-			dk_set_led(RUN_STATUS_LED, verdigris_led_state());
+			if (run_led_free) {
+				dk_set_led(RUN_STATUS_LED, false);
+			}
 			k_sleep(K_MSEC(50));
 		}
 #else
@@ -980,7 +1053,7 @@ void ble_write_thread(void)
 			if (nus_data.len >= sizeof(nus_data.data) ||
 			   (nus_data.data[nus_data.len - 1] == '\n') ||
 			   (nus_data.data[nus_data.len - 1] == '\r')) {
-#ifndef CONFIG_VERDIGRIS
+#ifndef CONFIG_BLUECONNECT
 				if (bt_nus_send(NULL, nus_data.data, nus_data.len)) {
 					LOG_WRN("Failed to send data over BLE connection");
 				}

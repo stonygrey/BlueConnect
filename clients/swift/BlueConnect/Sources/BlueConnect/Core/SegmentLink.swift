@@ -55,7 +55,7 @@ public actor SegmentLink {
             if n > 0 {
                 segment.append(message.subdata(in: (message.startIndex + offset)..<(message.startIndex + offset + n)))
             }
-            IoLog.logger.info("\(IoLog.segment("write", seq: seq, flags: flags, bytes: segment), privacy: .public)")
+            IoLog.log(IoLog.segment("write", seq: seq, flags: flags, bytes: segment))
             segments.append(segment)
             offset += n
             first = false
@@ -141,10 +141,10 @@ public actor SegmentLink {
 
     private func logInbound(_ pdu: Data) {
         guard let header = pdu.first else {
-            IoLog.logger.info("\(IoLog.segment("read", seq: 0, flags: 0, bytes: pdu), privacy: .public)")
+            IoLog.log(IoLog.segment("read", seq: 0, flags: 0, bytes: pdu))
             return
         }
-        IoLog.logger.info("\(IoLog.segment("read", seq: SegmentHeader.seq(header), flags: SegmentHeader.flags(header), bytes: pdu), privacy: .public)")
+        IoLog.log(IoLog.segment("read", seq: SegmentHeader.seq(header), flags: SegmentHeader.flags(header), bytes: pdu))
     }
 
     private func resetRx() {
@@ -161,7 +161,7 @@ public actor SegmentLink {
 
     private static func sendAbort(_ peripheral: any BlePeripheral, seq: Int) async throws {
         let abort = Data([SegmentHeader.pack(seq: seq, flags: SegmentHeader.abort)])
-        IoLog.logger.info("\(IoLog.segment("write", seq: seq, flags: SegmentHeader.abort, bytes: abort), privacy: .public)")
+        IoLog.log(IoLog.segment("write", seq: seq, flags: SegmentHeader.abort, bytes: abort))
         try await peripheral.write(abort)
     }
 }

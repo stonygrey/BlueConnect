@@ -162,14 +162,15 @@ public class Peripheral : PeripheralBase
             return;
         }
 
-        // Unexpected drop: fail whatever is in flight.
+        // Unexpected drop: fail whatever is in flight. The state changes
+        // first, so the code that catches the failure reads the new state.
+        OnUnexpectedDisconnect();
         var failure = new BleTransportException($"Peripheral disconnected: {error?.LocalizedDescription ?? "no error"}");
         _connectTcs?.TrySetException(failure);
         _servicesTcs?.TrySetException(failure);
         _characteristicsTcs?.TrySetException(failure);
         _writeTcs?.TrySetException(failure);
         _readyTcs?.TrySetException(failure);
-        OnUnexpectedDisconnect();
     }
 
     private void OnServicesDiscovered(NSError? error) => Complete(_servicesTcs, error);

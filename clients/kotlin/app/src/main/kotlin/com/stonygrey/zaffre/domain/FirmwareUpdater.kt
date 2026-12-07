@@ -4,21 +4,9 @@
 package com.stonygrey.zaffre.domain
 
 import android.util.Log
-import com.stonygrey.blueconnect.abstractions.BleScanner
-import com.stonygrey.blueconnect.abstractions.BleTransportException
-import com.stonygrey.blueconnect.abstractions.BlueConnectOptions
-import com.stonygrey.blueconnect.abstractions.ThroughputControl
-import com.stonygrey.blueconnect.verdigris.VerdigrisPeripheral
-import com.stonygrey.zaffre.data.PairingRepository
-import com.stonygrey.zaffre.data.SelectedDevice
-import com.stonygrey.zaffre.data.Tier
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,12 +47,9 @@ data class UpdateState(
  * back to the previous image.
  */
 class FirmwareUpdater(
-    private val scanner: BleScanner,
-    private val options: BlueConnectOptions,
-    private val pairings: PairingRepository,
-    private val selection: SelectedDevice,
+    private val sessions: McuMgrSessions,
     private val commands: CommandRunner,
-    private val scope: CoroutineScope,
+    private val toasts: Toasts,
 ) {
     private val _state = MutableStateFlow(UpdateState())
     val state: StateFlow<UpdateState> = _state.asStateFlow()
@@ -132,6 +117,9 @@ class FirmwareUpdater(
                 transport.release()
             }
         }
+        // The update card keeps a failure as its status. It is also shown as
+        // a toast, as every failure of the device is.
+        _state.value.status.takeIf { it.startsWith("Failed") }?.let(toasts::error)
     }
 
     fun cancel() {
@@ -188,36 +176,12 @@ class FirmwareUpdater(
             }
         }
 
-    private fun transport() = NoiseMcuMgrTransport(scope, ::open)
-
     /**
-     * Opens a high privilege session with the selected device. After a reset
-     * the device takes time to exchange its image slots and start advertising,
-     * so a device that is not found is looked for again until [REAPPEAR] has
+     * After a reset the device takes time to exchange its image slots and
+     * start advertising, so the transport looks for it until [REAPPEAR] has
      * passed.
      */
-    private suspend fun open(): VerdigrisPeripheral {
-        val id = selection.id
-        if (pairings.pairing(id, Tier.HIGH) == null) throw IllegalStateException("A firmware update needs a high privilege pairing.")
-        val started = TimeSource.Monotonic.markNow()
-        while (true) {
-            var verdigris: VerdigrisPeripheral? = null
-            try {
-                val peripheral = scanner.createPeripheral(selection.find())
-                verdigris = VerdigrisPeripheral(peripheral, options, pairings.security(id, Tier.HIGH))
-                peripheral.connect()
-                (peripheral as? ThroughputControl)?.requestHighThroughput()
-                return verdigris
-            } catch (e: CancellationException) {
-                verdigris?.close()
-                throw e
-            } catch (e: BleTransportException) {
-                verdigris?.close()
-                if (started.elapsedNow() > REAPPEAR) throw e
-                delay(1.seconds)
-            }
-        }
-    }
+    private fun transport() = sessions.transport(REAPPEAR)
 
     private companion object {
         val REAPPEAR = 90.seconds

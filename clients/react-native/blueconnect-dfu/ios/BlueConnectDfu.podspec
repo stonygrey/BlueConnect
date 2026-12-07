@@ -3,7 +3,7 @@
 Pod::Spec.new do |s|
   s.name           = 'BlueConnectDfu'
   s.version        = '0.1.0'
-  s.summary        = 'Firmware update for Verdigris devices through Nordic\'s MCUmgr library.'
+  s.summary        = 'Firmware update for BlueConnect devices through Nordic\'s MCUmgr library.'
   s.description    = 'Runs Nordic\'s MCUmgr firmware update sequence. Each MCUmgr frame is passed to JavaScript, which sends it on a Noise session.'
   s.author         = { 'Stony Grey LLC' => 'hello@stonygrey.com' }
   s.homepage       = 'https://github.com/stonygrey/BlueConnect'

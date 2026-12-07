@@ -13,11 +13,11 @@ import com.stonygrey.blueconnect.secure.LinkIdentity
 import com.stonygrey.blueconnect.secure.LinkSecurity
 import com.stonygrey.blueconnect.secure.NoiseEnrollmentPayload
 import com.stonygrey.blueconnect.secure.NoiseQrPayload
-import com.stonygrey.blueconnect.verdigris.VerdigrisException
-import com.stonygrey.blueconnect.verdigris.VerdigrisPeripheral
-import com.stonygrey.blueconnect.verdigris.Privilege
+import com.stonygrey.blueconnect.link.CommandException
+import com.stonygrey.blueconnect.link.SecurePeripheral
+import com.stonygrey.blueconnect.link.Privilege
 import com.stonygrey.zaffre.data.CredentialOrigin
-import com.stonygrey.zaffre.data.PairingRepository
+import com.stonygrey.zaffre.data.RegistrationRepository
 import com.stonygrey.zaffre.data.Tier
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import verdigris.Verdigris
+import link.Link
 
 enum class ToastSeverity { INFO, WARNING, ERROR }
 
@@ -50,56 +50,60 @@ class Toasts {
 fun describe(error: Throwable): String = error.message ?: error.javaClass.simpleName
 
 /**
- * Runs one Verdigris command at a time against the selected device: each
- * command looks the device up in the scan list, opens its own connection,
- * runs, disconnects, and releases the peripheral.
+ * Runs one command at a time against the selected device. A command uses the
+ * session the user opened on the device's page when there is one. Otherwise
+ * it looks the device up in the scan list, opens its own connection, runs,
+ * disconnects, and releases the peripheral.
  */
 class CommandRunner(
     private val scanner: BleScanner,
-    private val options: BlueConnectOptions,
-    private val pairings: PairingRepository,
+    private val options: StateFlow<BlueConnectOptions>,
+    private val registrations: RegistrationRepository,
     private val selection: SelectedDevice,
+    private val deviceSession: DeviceSession,
     private val toasts: Toasts,
 ) {
     private val gate = Mutex()
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
-    /** LED 1 as last reported by the device, per tier page; absent until read. */
-    private val _ledOn = MutableStateFlow<Map<Tier, Boolean>>(emptyMap())
-    val ledOn: StateFlow<Map<Tier, Boolean>> = _ledOn.asStateFlow()
 
-    /** The pairing card's result line. */
-    private val _pairResult = MutableStateFlow<Map<Tier, String>>(emptyMap())
-    val pairResult: StateFlow<Map<Tier, String>> = _pairResult.asStateFlow()
+    /** The registration card's result line. */
+    private val _registerResult = MutableStateFlow<Map<Tier, String>>(emptyMap())
+    val registerResult: StateFlow<Map<Tier, String>> = _registerResult.asStateFlow()
 
-    /** Find the selected device, connect, run [body], disconnect, close. The connection is never kept between commands. */
-    private suspend fun <T> session(security: LinkSecurity, body: suspend (VerdigrisPeripheral) -> T): T {
+    /** Find the selected device, connect, run [body], and close the session, which disconnects. */
+    private suspend fun <T> session(security: LinkSecurity, body: suspend (SecurePeripheral) -> T): T {
         val peripheral = scanner.createPeripheral(selection.find())
-        val verdigris = VerdigrisPeripheral(peripheral, options, security)
+        val secure = SecurePeripheral(peripheral, options.value, security)
         try {
             peripheral.connect()
-            val result = body(verdigris)
-            peripheral.disconnect()
-            return result
+            return body(secure)
         } finally {
-            verdigris.close()
+            secure.close()
         }
     }
 
     /**
-     * A command on the session of the app's pairing with the selected device
-     * in the tier. A failure becomes an error toast, and null is returned.
+     * A command on the open session, or on a session of the app's registration
+     * with the selected device in the tier. A failure becomes an error toast, and null is returned.
      */
-    suspend fun <T> run(tier: Tier, body: suspend (VerdigrisPeripheral) -> T): T? {
+    suspend fun <T> run(tier: Tier, body: suspend (SecurePeripheral) -> T): T? {
         if (!gate.tryLock()) return null
         _isBusy.value = true
         try {
-            return session(pairings.security(selection.id, tier), body)
+            deviceSession.peripheral(selection.id)?.let { open ->
+                // A session has one tier, and the device checks each command
+                // against it.
+                val held = deviceSession.state.value?.tier
+                check(held == tier) { "The open session is ${held?.key} privilege. Disconnect to run a ${tier.key} privilege command." }
+                return body(open)
+            }
+            return session(registrations.security(selection.id, tier), body)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Verdigris command failed against '${selection.state.value?.name ?: ""}'.", e)
+            Log.w(TAG, "Command failed against '${selection.state.value?.name ?: ""}'.", e)
             toasts.error(describe(e))
             return null
         } finally {
@@ -128,53 +132,42 @@ class CommandRunner(
         }
     }
 
-    suspend fun readLed(tier: Tier) {
-        run(tier) { it.getLed() }?.let { on -> _ledOn.update { it + (tier to on) } }
-    }
-
-    /** Tap on the LED: read it when unknown, otherwise switch it. */
-    suspend fun tapLed(tier: Tier) {
-        val current = _ledOn.value[tier]
-        if (current == null) {
-            readLed(tier)
-            return
-        }
-        run(tier) { it.setLed(!current) }?.let { on -> _ledOn.update { it + (tier to on) } }
-    }
-
     /**
-     * The ceremony: an XX session that accepts any device key, then `Pair`,
+     * The ceremony: an XX session that accepts any device key, then `Register`,
      * then the button on the board. On Ack the device key is pinned for the
      * tier and the selection moves to the device id.
      */
-    suspend fun pair(tier: Tier) {
+    suspend fun register(tier: Tier) {
         if (!gate.tryLock()) return
         _isBusy.value = true
-        _pairResult.update { it + (tier to "Press ${tier.button} on the device to confirm…") }
+        val button = DeviceModels.confirmButton(tier)
+        _registerResult.update { it + (tier to "Press $button on the device to confirm…") }
         try {
+            // Registration needs its own connection, and the device accepts one.
+            deviceSession.close()
             val device = selection.find()
-            val key = session(pairings.pairingSecurity(tier)) {
+            val key = session(registrations.registrationSecurity(tier)) {
                 // The marker a hardware test watches for to confirm over USB.
-                Log.i(TAG, "ZAFFRE-PAIR: armed ${tier.key}")
-                it.pair(tier.privilege)
+                Log.i(TAG, "ZAFFRE-REGISTER: armed ${tier.key}")
+                it.register(tier.privilege)
             }
-            val id = pairings.record(tier, key, advertisedName(device))
+            val id = registrations.record(tier, key, advertisedName(device))
             selection.select(id, device.localName)
-            _pairResult.update { it + (tier to "") }
-        } catch (e: VerdigrisException) {
-            if (e.status == Verdigris.Status.STATUS_UNAUTHENTICATED) {
+            _registerResult.update { it + (tier to "") }
+        } catch (e: CommandException) {
+            if (e.status == Link.Status.STATUS_UNAUTHENTICATED) {
                 val detail = e.detail
-                _pairResult.update {
-                    it + (tier to if (detail != null) "Pairing not confirmed: $detail" else "Pairing not confirmed. Press ${tier.button} on the device and try again.")
+                _registerResult.update {
+                    it + (tier to if (detail != null) "Registration not confirmed: $detail" else "Registration not confirmed. Press $button on the device and try again.")
                 }
             } else {
-                _pairResult.update { it + (tier to "") }
+                _registerResult.update { it + (tier to "") }
                 toasts.error(describe(e))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _pairResult.update { it + (tier to "") }
+            _registerResult.update { it + (tier to "") }
             toasts.error(describe(e))
         } finally {
             _isBusy.value = false
@@ -222,7 +215,7 @@ class CommandRunner(
         try {
             // The key is checked before it is stored.
             LinkIdentity(credential.appPrivateKey)
-            val id = pairings.record(tier, credential.devicePublicKey, credential.deviceName, CredentialOrigin.PROVISIONED, credential.appPrivateKey)
+            val id = registrations.record(tier, credential.devicePublicKey, credential.deviceName, CredentialOrigin.PROVISIONED, credential.appPrivateKey)
             selection.select(id, BlueConnectConstants.displayName(credential.deviceName))
         } catch (e: Exception) {
             toasts.error(describe(e))
@@ -238,11 +231,12 @@ class CommandRunner(
         if (!gate.tryLock()) return
         _isBusy.value = true
         try {
+            deviceSession.close()
             val device = selection.find()
             val security = LinkSecurity(LinkIdentity(card.enrollmentPrivateKey), card.devicePublicKey)
-            val lowPublicKey = pairings.publicKey(Tier.LOW)
+            val lowPublicKey = registrations.publicKey(Tier.LOW)
             session(security) { it.enroll(lowPublicKey) }
-            val id = pairings.record(Tier.LOW, card.devicePublicKey, card.deviceName ?: advertisedName(device), CredentialOrigin.ENROLLED)
+            val id = registrations.record(Tier.LOW, card.devicePublicKey, card.deviceName ?: advertisedName(device), CredentialOrigin.ENROLLED)
             selection.select(id, device.localName)
         } catch (e: CancellationException) {
             throw e
@@ -256,31 +250,56 @@ class CommandRunner(
     }
 
     /**
-     * Sends `Unpair` on the pinned session, then deletes the local pairing even
+     * Sends `Unregister` on the pinned session, then deletes the local registration even
      * if the call failed. The board can be cleared by its button or over USB,
-     * and a pairing the device no longer holds would block the next session.
+     * and a registration the device no longer holds would block the next session.
+     * Unregister is complete when the app's record is cleared, because the app then
+     * holds no key for the tier. A failed call shows a warning toast, which
+     * reports only that the device's slot was not cleared.
      */
-    suspend fun unpair(tier: Tier) {
+    suspend fun unregister(tier: Tier) {
         val id = selection.id
-        if (id == null || pairings.pairing(id, tier) == null) {
-            toasts.error("Not paired.")
+        if (id == null || registrations.registration(id, tier) == null) {
+            toasts.error("Not registered.")
             return
         }
         if (!gate.tryLock()) return
         _isBusy.value = true
         try {
-            session(pairings.security(id, tier)) { it.unpair() }
+            deviceSession.close()
+            session(registrations.security(id, tier)) { it.unregister() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Device-side unpair (${tier.logName}) failed; clearing the local pairing anyway.", e)
+            Log.w(TAG, "Device-side unregister (${tier.logName}) failed; clearing the local registration anyway.", e)
+            toasts.warning("Unregistered. Device not reached.")
         } finally {
             _isBusy.value = false
             gate.unlock()
         }
-        pairings.clear(id, tier)
-        _pairResult.update { it + (tier to "") }
+        registrations.clear(id, tier)
+        _registerResult.update { it + (tier to "") }
     }
+
+    /**
+     * Opens the session that commands then use, in the high tier when the app
+     * is registered in it and in the low tier otherwise. A failure becomes an
+     * error toast.
+     */
+    suspend fun connect() {
+        val registered = registrations.device(selection.id)
+        val tier = when {
+            registered?.high != null -> Tier.HIGH
+            registered?.low != null -> Tier.LOW
+            else -> {
+                toasts.error("Not registered.")
+                return
+            }
+        }
+        exclusive { deviceSession.open(tier) }
+    }
+
+    suspend fun disconnect() = exclusive { deviceSession.close() }
 
     companion object {
         const val TAG = "Zaffre"

@@ -1,7 +1,7 @@
 # Copyright © 2026 Stony Grey LLC.
 # SPDX-License-Identifier: MIT
 name: blueconnect
-description: "The BlueConnect protocol library for Flutter: GATT segments, the Noise link over Torann, Verdigris commands, and the universal_ble backend."
+description: "The BlueConnect protocol library for Flutter: GATT segments, the Noise link over Torann, the link commands, and the backend of the blueconnect_native plugin."
 version: 0.1.0
 publish_to: none
 
@@ -13,7 +13,9 @@ dependencies:
   flutter:
     sdk: flutter
   torann: 0.3.1
-  universal_ble: 2.3.0
+  # The Kotlin and Swift BLE backends of clients/kotlin and clients/swift.
+  blueconnect_native:
+    path: ../blueconnect_native
   protobuf: 6.1.0
   fixnum: 1.1.1
   # X25519 for the identity token key, and SHA-256 and HMAC for the tokens.

@@ -49,7 +49,7 @@ internal static class NoiseCa
             return 1;
         }
 
-        if (!SerialShell.Run($"vg ca-root {Convert.ToHexString(root)}", port))
+        if (!SerialShell.Run($"bc ca-root {Convert.ToHexString(root)}", port))
         {
             Console.Error.WriteLine("No response; is the Noise firmware running?");
             return 1;
@@ -121,7 +121,7 @@ internal static class NoiseCa
 
         Console.WriteLine();
         Console.WriteLine("device:");
-        if (!SerialShell.Run("vg ca-root", port))
+        if (!SerialShell.Run("bc ca-root", port))
         {
             Console.Error.WriteLine("No response; is the Noise firmware running?");
             return 1;

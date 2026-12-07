@@ -4,7 +4,7 @@
 package com.stonygrey.blueconnect.secure
 
 import com.stonygrey.blueconnect.abstractions.LinkSecurityException
-import com.stonygrey.blueconnect.verdigris.Privilege
+import com.stonygrey.blueconnect.link.Privilege
 import java.util.Base64
 
 /**

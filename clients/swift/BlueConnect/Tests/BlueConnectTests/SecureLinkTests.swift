@@ -13,16 +13,16 @@ final class SecureLinkTests: XCTestCase {
         device.start()
         defer { device.stop() }
         let link = SecureLink(
-            peripheral: app, maxFrame: VerdigrisPeripheral.maxFrame,
+            peripheral: app, maxFrame: SecurePeripheral.maxFrame,
             security: LinkSecurity(identity: try LinkIdentity.generate(), pinnedPeerKey: nil))
         try await link.establish()
         let remote = await link.remoteStaticKey
         XCTAssertEqual(remote, device.identity.publicKey)
         // One sealed round trip so that the device has consumed message 3
         // before its record of the handshake is read.
-        var request = Verdigris_Request()
+        var request = Link_Request()
         request.id = 1
-        request.getSerialNumber = Verdigris_GetSerialNumberRequest()
+        request.unregisterClient = Link_UnregisterRequest()
         try await link.send(try request.serializedData())
         _ = try await link.receive()
         XCTAssertEqual(device.observedPattern, "XX")
@@ -34,9 +34,9 @@ final class SecureLinkTests: XCTestCase {
     }
 
     private func roundTrip(_ link: SecureLink) async throws {
-        var request = Verdigris_Request()
+        var request = Link_Request()
         request.id = 1
-        request.getSerialNumber = Verdigris_GetSerialNumberRequest()
+        request.unregisterClient = Link_UnregisterRequest()
         try await link.send(try request.serializedData())
         _ = try await link.receive()
     }
@@ -52,7 +52,7 @@ final class SecureLinkTests: XCTestCase {
         let blob = endorsement(for: identity.publicKey)
         XCTAssertTrue(ClientEndorsement.isBlob(blob, for: identity.publicKey))
         let link = SecureLink(
-            peripheral: app, maxFrame: VerdigrisPeripheral.maxFrame,
+            peripheral: app, maxFrame: SecurePeripheral.maxFrame,
             security: LinkSecurity(identity: identity, pinnedPeerKey: nil, endorsement: blob))
         try await link.establish()
         try await roundTrip(link)
@@ -68,7 +68,7 @@ final class SecureLinkTests: XCTestCase {
         device.start()
         defer { device.stop() }
         let link = SecureLink(
-            peripheral: app, maxFrame: VerdigrisPeripheral.maxFrame,
+            peripheral: app, maxFrame: SecurePeripheral.maxFrame,
             security: LinkSecurity(identity: try LinkIdentity.generate(), pinnedPeerKey: nil, endorsement: Data(count: 40)))
         try await link.establish()
         try await roundTrip(link)
@@ -83,7 +83,7 @@ final class SecureLinkTests: XCTestCase {
         defer { device.stop() }
         let identity = try LinkIdentity.generate()
         let link = SecureLink(
-            peripheral: app, maxFrame: VerdigrisPeripheral.maxFrame,
+            peripheral: app, maxFrame: SecurePeripheral.maxFrame,
             security: LinkSecurity(identity: identity, pinnedPeerKey: device.identity.publicKey, endorsement: endorsement(for: identity.publicKey)))
         try await link.establish()
         XCTAssertEqual(device.observedHandshakeLengths, [96, 48])
@@ -102,7 +102,7 @@ final class SecureLinkTests: XCTestCase {
         device.start()
         defer { device.stop() }
         let link = SecureLink(
-            peripheral: app, maxFrame: VerdigrisPeripheral.maxFrame,
+            peripheral: app, maxFrame: SecurePeripheral.maxFrame,
             security: LinkSecurity(identity: try LinkIdentity.generate(), pinnedPeerKey: device.identity.publicKey))
         try await link.establish()
         let remote = await link.remoteStaticKey
@@ -117,21 +117,21 @@ final class SecureLinkTests: XCTestCase {
         device.start()
         defer { device.stop() }
         let link = SecureLink(
-            peripheral: app, maxFrame: VerdigrisPeripheral.maxFrame,
+            peripheral: app, maxFrame: SecurePeripheral.maxFrame,
             security: LinkSecurity(identity: try LinkIdentity.generate(), pinnedPeerKey: nil))
-        var request = Verdigris_Request()
+        var request = Link_Request()
         request.id = 7
-        request.echo.payload = payload(300)
+        request.mcumgr.frame = payload(300)
         try await link.send(try request.serializedData())
-        let reply = try Verdigris_Response(serializedBytes: try await link.receive())
+        let reply = try Link_Response(serializedBytes: try await link.receive())
         XCTAssertEqual(reply.id, 7)
-        XCTAssertEqual(reply.echo.payload, payload(300))
+        XCTAssertEqual(reply.mcumgr.frame, payload(300))
     }
 
     func testSendAfterCloseIsRejected() async throws {
         let (app, _) = LoopbackPipe.pair(mtu: 20)
         let link = SecureLink(
-            peripheral: app, maxFrame: VerdigrisPeripheral.maxFrame,
+            peripheral: app, maxFrame: SecurePeripheral.maxFrame,
             security: LinkSecurity(identity: try LinkIdentity.generate(), pinnedPeerKey: nil))
         await link.close()
         await assertThrows(try await link.send(Data([1]))) { error in

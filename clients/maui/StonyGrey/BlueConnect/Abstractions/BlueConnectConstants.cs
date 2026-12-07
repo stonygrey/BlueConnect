@@ -8,34 +8,42 @@ public static class BlueConnectConstants
     public const int ScannerExpirationSeconds = 60;
 
     /// <summary>
-    /// The Verdigris GATT service (vendor UUID family), advertised
-    /// by the Verdigris firmware in its scan response.
+    /// The GATT service of the link, which the firmware advertises in its
+    /// scan response.
     /// </summary>
-    public const string VerdigrisServiceUuid = "2B200001-465F-4625-94D8-37EC5C99BFB3";
+    public const string LinkServiceUuid = ProductConstants.ServiceUuid;
 
-    /// <summary>Verdigris RX characteristic: the central writes framed requests here.</summary>
-    public const string VerdigrisRxCharacteristicUuid = "2B200002-465F-4625-94D8-37EC5C99BFB3";
+    /// <summary>The RX characteristic of the link service: the central writes framed requests here.</summary>
+    public const string LinkRxCharacteristicUuid = ProductConstants.RxCharacteristicUuid;
 
-    /// <summary>Verdigris TX characteristic: the peripheral notifies framed responses here.</summary>
-    public const string VerdigrisTxCharacteristicUuid = "2B200003-465F-4625-94D8-37EC5C99BFB3";
+    /// <summary>The TX characteristic of the link service: the peripheral notifies framed responses here.</summary>
+    public const string LinkTxCharacteristicUuid = ProductConstants.TxCharacteristicUuid;
 
     /// <summary>
     /// Company id of the advertised manufacturer data (0xFFFF is the
     /// Bluetooth SIG value reserved for internal use / testing).
     /// </summary>
-    public const ushort ManufacturerCompanyId = 0xFFFF;
+    public const ushort ManufacturerCompanyId = ProductConstants.ManufacturerCompanyId;
 
     /// <summary>Manufacturer-data status: a low-privilege client is pinned.</summary>
-    public const byte LowPrivilegePairedFlag = 0x01;
+    public const byte LowPrivilegeRegisteredFlag = 0x01;
 
     /// <summary>Manufacturer-data status: a high-privilege client is pinned.</summary>
-    public const byte HighPrivilegePairedFlag = 0x02;
+    public const byte HighPrivilegeRegisteredFlag = 0x02;
 
     /// <summary>
-    /// Any pairing slot pinned (drives the scan-list padlock). The other bits
+    /// Any registration slot pinned (drives the scan-list padlock). Bits 4 to 2
     /// of the status byte are reserved; the firmware sends them as zero.
     /// </summary>
-    public const byte SecuredStatusMask = LowPrivilegePairedFlag | HighPrivilegePairedFlag;
+    public const byte SecuredStatusMask = LowPrivilegeRegisteredFlag | HighPrivilegeRegisteredFlag;
+
+    /// <summary>
+    /// The model code is bits 7 to 5 of the status byte: the byte shifted
+    /// right by this count, then masked with <see cref="ModelStatusMask"/>.
+    /// </summary>
+    public const int ModelStatusShift = 5;
+
+    public const int ModelStatusMask = 0x07;
 
     /// <summary>
     /// Format version of the manufacturer data, the byte after the status
@@ -52,13 +60,13 @@ public static class BlueConnectConstants
 
     /// <summary>
     /// Shown for a device that advertises no name. The firmware advertises
-    /// its serial number only while it is in pairing mode.
+    /// its serial number only while it is in registration mode.
     /// </summary>
-    public const string AnonymousDeviceName = "Verdigris";
+    public const string AnonymousDeviceName = ProductConstants.DeviceName;
 
     /// <summary>
-    /// The name shown for a device: "Verdigris NNNN" when it advertises its
-    /// serial number NNNN as its local name, "Verdigris" when it advertises
+    /// The name shown for a device: "<name> NNNN" when it advertises its
+    /// serial number NNNN as its local name, "<name>" when it advertises
     /// none. The firmware sends only the digits, to save advertising bytes.
     /// </summary>
     public static string DisplayName(string? advertisedName)

@@ -70,13 +70,49 @@ final class ScriptedPipe: BlePeripheral, @unchecked Sendable {
 }
 
 /// Two cross-wired in-memory peripherals. Each `write` is one ATT value.
+/// `dropped` disconnects a pipe as a device does when it ends the connection.
+/// `droppedDuringRead` does the same and fails the read in progress before
+/// any state is reported.
 final class LoopbackPipe: BlePeripheral, @unchecked Sendable {
     private let inbound = ReceiveQueue()
-    private var peer: LoopbackPipe?
+    private(set) var peer: LoopbackPipe?
+    private let lock = NSLock()
+    private var connected = true
+    private var closedWhileConnected: Bool?
+    private var subscribers: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
 
     var mtu: Int = 20
     let advertisement = pipeAdvertisement
-    var isConnected: Bool { true }
+
+    var isConnected: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return connected
+    }
+
+    /// Whether the pipe was connected when `close` was called; nil before the call.
+    var connectedAtClose: Bool? {
+        lock.lock()
+        defer { lock.unlock() }
+        return closedWhileConnected
+    }
+
+    func dropped() {
+        lock.lock()
+        connected = false
+        let subscribers = Array(self.subscribers.values)
+        lock.unlock()
+        for subscriber in subscribers {
+            subscriber.yield(.disconnected)
+        }
+    }
+
+    func droppedDuringRead() {
+        lock.lock()
+        connected = false
+        lock.unlock()
+        inbound.close(BlueConnectError.transport("disconnected"))
+    }
 
     static func pair(mtu: Int = 20) -> (LoopbackPipe, LoopbackPipe) {
         let a = LoopbackPipe()
@@ -103,11 +139,32 @@ final class LoopbackPipe: BlePeripheral, @unchecked Sendable {
     }
 
     func states() -> AsyncStream<ConnectionState> {
-        AsyncStream { $0.finish() }
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<ConnectionState>.makeStream()
+        continuation.onTermination = { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            self.subscribers[id] = nil
+            self.lock.unlock()
+        }
+        lock.lock()
+        subscribers[id] = continuation
+        lock.unlock()
+        return stream
     }
 
     func close() async {
+        markClosed()
         inbound.close(BlueConnectError.transport("closed"))
+    }
+
+    private func markClosed() {
+        lock.lock()
+        defer { lock.unlock() }
+        if closedWhileConnected == nil {
+            closedWhileConnected = connected
+        }
+        connected = false
     }
 }
 

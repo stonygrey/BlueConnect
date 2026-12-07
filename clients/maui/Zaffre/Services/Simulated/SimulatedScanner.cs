@@ -21,6 +21,9 @@ public sealed class SimulatedScanner : IScanner, IDisposable
         /// <summary>The simulated boards advertise no identity tokens: a device is chosen from the list.</summary>
         public ReadOnlyMemory<byte> IdentityTokens => default;
 
+        /// <summary>The simulated boards state no model.</summary>
+        public int Model => 0;
+
         public string PlatformId => Id;
 
         public bool Equals(IAdvertisement? other) => other is not null && Id == other.Id;
@@ -95,8 +98,8 @@ public sealed class SimulatedScanner : IScanner, IDisposable
 
     private void EmitAdvertisements()
     {
-        // Mirrors the firmware: the simulated device advertises its pairing state.
-        var secured = SimulatedPeripheral.IsDevicePaired;
+        // Mirrors the firmware: the simulated device advertises its registration state.
+        var secured = SimulatedPeripheral.IsDeviceRegistered;
 
         for (var i = 0; i < Names.Length; i++)
         {

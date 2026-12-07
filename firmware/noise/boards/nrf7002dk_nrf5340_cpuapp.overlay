@@ -1,0 +1,46 @@
+/* Copyright © 2026 Stony Grey LLC.
+ * SPDX-License-Identifier: MIT
+ */
+
+/* The firmware does not use the nRF7002 Wi-Fi chip. The node is disabled so
+ * that no driver is built for it, and the two hogs drive its BUCKEN and
+ * IOVDD-CTRL inputs low at boot, which leaves the chip without power.
+ */
+/ {
+	chosen {
+		/delete-property/ zephyr,wifi;
+	};
+};
+
+&nrf70 {
+	status = "disabled";
+};
+
+&gpio0 {
+	nrf70-bucken-off {
+		gpio-hog;
+		gpios = <12 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
+	nrf70-iovdd-off {
+		gpio-hog;
+		gpios = <31 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+};
+
+/* The QSPI bus has only the nRF7002 on it. The MX25R64 flash on SPI4 is not
+ * used either: both image slots are in the nRF5340's own flash.
+ */
+&qspi {
+	status = "disabled";
+};
+
+&spi4 {
+	status = "disabled";
+};
+
+&mx25r64 {
+	status = "disabled";
+};

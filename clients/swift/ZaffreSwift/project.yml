@@ -25,6 +25,16 @@ packages:
   McuManager:
     url: https://github.com/nordicsemi/IOS-nRF-Connect-Device-Manager
     exactVersion: 1.15.1
+  # The CBOR types in the replies of Nordic's library, at the version that
+  # library pins. The app reads the enumeration group's reply with them.
+  SwiftCBOR:
+    url: https://github.com/valpackett/SwiftCBOR.git
+    exactVersion: 0.6.0
+  # The runtime of the code lib/generate generates from
+  # proto/application.proto, at the version the BlueConnect package pins.
+  SwiftProtobuf:
+    url: https://github.com/apple/swift-protobuf.git
+    exactVersion: 1.38.1
 settings:
   base:
     # The Mac Catalyst deployment target. Without it Xcode 27.1 gives the
@@ -51,6 +61,10 @@ targets:
         product: BlueConnectCoreBluetooth
       - package: McuManager
         product: iOSMcuManagerLibrary
+      - package: SwiftCBOR
+        product: SwiftCBOR
+      - package: SwiftProtobuf
+        product: SwiftProtobuf
     info:
       path: Info.plist
       properties:
@@ -77,7 +91,7 @@ targets:
         # On the target, not the project: xcodegen gives every application
         # target MARKETING_VERSION 1.0 and CURRENT_PROJECT_VERSION 1 as
         # defaults, which would override project-level values.
-        MARKETING_VERSION: "2.1.0"
+        MARKETING_VERSION: "3.0.0"
         CURRENT_PROJECT_VERSION: "1"
         TARGETED_DEVICE_FAMILY: "1,2,6"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -85,14 +99,34 @@ targets:
         DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         ENABLE_PREVIEWS: YES
         GENERATE_INFOPLIST_FILE: NO
+  # The unit tests of the app's own code. The bundle is loaded into the app,
+  # so the tests run on a simulator or on the Mac and need no device.
+  ZaffreSwiftTests:
+    type: bundle.unit-test
+    platform: iOS
+    supportedDestinations: [iOS, macCatalyst]
+    sources:
+      - Tests
+    dependencies:
+      - target: ZaffreSwift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.stonygrey.zaffre.swift.tests
+        SUPPORTS_MACCATALYST: YES
+        GENERATE_INFOPLIST_FILE: YES
   ZaffreSwiftUITests:
     type: bundle.ui-testing
     platform: iOS
     supportedDestinations: [iOS, macCatalyst]
     sources:
       - UITests
+    # The UI tests run in their own process, outside the app. They link the
+    # library for the device name in ProductConstants, which the label of a
+    # device row begins with.
     dependencies:
       - target: ZaffreSwift
+      - package: BlueConnect
+        product: BlueConnect
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.stonygrey.zaffre.swift.uitests
@@ -104,10 +138,12 @@ schemes:
     build:
       targets:
         ZaffreSwift: all
+        ZaffreSwiftTests: [test]
         ZaffreSwiftUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
+        - ZaffreSwiftTests
         - ZaffreSwiftUITests

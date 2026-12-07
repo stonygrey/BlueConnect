@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 import { BleTransportError } from '../abstractions/errors';
+import { ProductConstants } from '../abstractions/productConstants';
 import { base64Decode, base64Encode, base64UrlDecode, base64UrlEncode } from '../core/base64';
 import { utf8Decode, utf8Encode } from '../core/bytes';
 import { IoLog } from '../core/ioLog';
 import { SegmentHeader } from '../core/segmentHeader';
 import { FrameType } from '../secure/frameType';
 import { SecureLink } from '../secure/secureLink';
-import { VerdigrisPeripheral } from '../verdigris/verdigrisPeripheral';
+import { SecurePeripheral } from '../link/securePeripheral';
 
 jest.mock('@stonygrey/torann', () => ({ NoiseProtocol: { parse: jest.fn() }, TorannError: class extends Error {} }));
 
@@ -30,10 +31,10 @@ test('handshake lengths match the wire format', () => {
   expect(SecureLink.handshakeMessage3Length).toBe(64);
   expect(SecureLink.ikHandshakeMessage1Length).toBe(96);
   expect(SecureLink.ikHandshakeMessage2Length).toBe(48);
-  expect(VerdigrisPeripheral.maxEncodedRequest).toBe(2287);
+  expect(SecurePeripheral.maxEncodedRequest).toBe(2287);
 });
 
-test('io log lines match the format lib/smalt parses', () => {
+test('io log lines match the format zaffre trace parses', () => {
   expect(IoLog.message('write', 2, Uint8Array.of(0x02, 0xab))).toBe('_BLE_IO message write type=02 len=2 hex=02AB');
   expect(IoLog.segment('read', 3, SegmentHeader.start | SegmentHeader.end, Uint8Array.of(0x33, 0x01))).toBe('_BLE_IO segment read seq=3 flags=start+end len=2 hex=3301');
   expect(IoLog.formatFlags(0)).toBe('none');
@@ -53,7 +54,7 @@ test('base64 round trips every length and rejects bad input', () => {
 });
 
 test('utf8 round trips text and tolerates malformed bytes', () => {
-  for (const text of ['', 'Hello, Verdigris!', 'Verdigris 0001', 'ünïcödé', '日本語', '🙂']) {
+  for (const text of ['', 'Hello, world!', `${ProductConstants.deviceName} 0001`, 'ünïcödé', '日本語', '🙂']) {
     expect(utf8Decode(utf8Encode(text))).toBe(text);
   }
   expect(utf8Decode(Uint8Array.of(0x48, 0xff, 0x69))).toBe('H�i');

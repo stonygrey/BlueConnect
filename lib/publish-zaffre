@@ -1,0 +1,74 @@
+#!/bin/bash
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+# Builds zaffre (tools/Zaffre.Cli) as a program that runs with no .NET
+# installed.
+#
+# Usage: lib/publish-zaffre
+#   On macOS    artifacts/zaffre-macos/zaffre.app, for Apple silicon. The
+#               program is zaffre.app/Contents/MacOS/zaffre.
+#   On Windows  artifacts/zaffre-windows/zaffre.exe, one file, for x64. The
+#               script runs in Git Bash, or in WSL, where it builds with the
+#               Windows .NET SDK.
+#
+# The project builds only for the system it is built on, so the script takes
+# no target.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PROJECT=tools/Zaffre.Cli/Zaffre.Cli.csproj
+
+# ContinuousIntegrationBuild makes the compiler write source paths relative to
+# the repository root, so the program contains no path of this machine.
+
+# In WSL the Windows SDK does the build, since the project has no Linux
+# target.
+DOTNET=dotnet
+[ "$(uname -s)" = Linux ] && DOTNET=dotnet.exe
+if ! command -v "$DOTNET" >/dev/null; then
+  echo "lib/publish-zaffre needs the .NET SDK ($DOTNET) on the PATH." >&2
+  exit 2
+fi
+
+# Publishes the Windows program. $1 is the output directory in the form the
+# dotnet command takes.
+publish_windows() {
+  local out="$(pwd)/artifacts/zaffre-windows"
+  rm -rf "$out"
+  "$DOTNET" publish "$PROJECT" -c Release -f net11.0-windows10.0.26100.0 -r win-x64 -o "$1" \
+    --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
+    -p:DebugType=embedded -p:ContinuousIntegrationBuild=true
+  rm -f "$out"/*.xml
+  echo "published: $out/zaffre.exe"
+}
+
+case "$(uname -s)" in
+  Darwin)
+    OUT="$(pwd)/artifacts/zaffre-macos"
+    rm -rf "$OUT"
+    "$DOTNET" publish "$PROJECT" -c Release -f net11.0-macos -r osx-arm64 -p:CreatePackage=false \
+      -p:ContinuousIntegrationBuild=true
+    # The macOS build leaves the bundle in the project's bin directory
+    # whatever output directory is given.
+    mkdir -p "$OUT"
+    ditto tools/Zaffre.Cli/bin/Release/net11.0-macos/osx-arm64/zaffre.app "$OUT/zaffre.app"
+    # strip removes the paths of this machine's object files from the debug
+    # symbols. That invalidates the signature, so the bundle is signed again,
+    # ad hoc.
+    strip -S "$OUT/zaffre.app/Contents/MacOS/zaffre"
+    codesign --force --sign - "$OUT/zaffre.app"
+    echo "published: $OUT/zaffre.app/Contents/MacOS/zaffre"
+    ;;
+  MINGW*|MSYS*|CYGWIN*)
+    publish_windows "$(pwd)/artifacts/zaffre-windows"
+    ;;
+  Linux)
+    # dotnet.exe takes the output directory as a Windows path.
+    mkdir -p artifacts
+    publish_windows "$(wslpath -w "$(pwd)/artifacts")\\zaffre-windows"
+    ;;
+  *)
+    echo "lib/publish-zaffre runs on macOS and on Windows (Git Bash or WSL)." >&2
+    exit 2
+    ;;
+esac

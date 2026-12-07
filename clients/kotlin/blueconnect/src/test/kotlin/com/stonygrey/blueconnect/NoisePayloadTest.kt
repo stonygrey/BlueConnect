@@ -4,9 +4,10 @@
 package com.stonygrey.blueconnect
 
 import com.stonygrey.blueconnect.abstractions.LinkSecurityException
+import com.stonygrey.blueconnect.abstractions.ProductConstants
 import com.stonygrey.blueconnect.secure.NoiseEnrollmentPayload
 import com.stonygrey.blueconnect.secure.NoiseQrPayload
-import com.stonygrey.blueconnect.verdigris.Privilege
+import com.stonygrey.blueconnect.link.Privilege
 import java.util.Base64
 import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
@@ -23,11 +24,11 @@ class NoisePayloadTest {
     fun credentialRoundTripPreservesKeysAndTier() {
         val app = Random.nextBytes(32).also { it[0] = (it[0].toInt() or 1).toByte() }
         val device = Random.nextBytes(32).also { it[0] = (it[0].toInt() or 1).toByte() }
-        val parsed = checkNotNull(NoiseQrPayload.parse(NoiseQrPayload(Privilege.HIGH, app, device, "Verdigris 1").encode()))
+        val parsed = checkNotNull(NoiseQrPayload.parse(NoiseQrPayload(Privilege.HIGH, app, device, "${ProductConstants.DEVICE_NAME} 1").encode()))
         assertEquals(Privilege.HIGH, parsed.tier)
         assertArrayEquals(app, parsed.appPrivateKey)
         assertArrayEquals(device, parsed.devicePublicKey)
-        assertEquals("Verdigris 1", parsed.deviceName)
+        assertEquals("${ProductConstants.DEVICE_NAME} 1", parsed.deviceName)
     }
 
     @Test
@@ -38,7 +39,7 @@ class NoisePayloadTest {
 
     @Test
     fun enrollmentRoundTripsWithAndWithoutAName() {
-        val named = NoiseEnrollmentPayload(key(1), key(2), "Verdigris 0001")
+        val named = NoiseEnrollmentPayload(key(1), key(2), "${ProductConstants.DEVICE_NAME} 0001")
         val parsed = checkNotNull(NoiseEnrollmentPayload.parse(named.encode()))
         assertArrayEquals(named.enrollmentPrivateKey, parsed.enrollmentPrivateKey)
         assertArrayEquals(named.devicePublicKey, parsed.devicePublicKey)

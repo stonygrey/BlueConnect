@@ -37,7 +37,7 @@ BUILD_ASSERT(CONFIG_MCUMGR_TRANSPORT_NETBUF_SIZE >= DFU_FRAME_MAX,
 /* MCUboot exchanges the slots back at the next reset unless the running image
  * is confirmed. A client confirms it with an MCUmgr image command after it has
  * opened a Noise session, which shows that the new firmware still accepts its
- * pairing. If no confirm arrives in this time, the device resets.
+ * registration. If no confirm arrives in this time, the device resets.
  */
 #define DFU_CONFIRM_MINUTES 5
 

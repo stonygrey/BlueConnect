@@ -1,0 +1,106 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@typeparam TViewModel where TViewModel : PrivilegedCommandsViewModel
+@using Zaffre.Services.Abstractions
+@inherits ReactiveComponentBase<TViewModel>
+
+@* One tier's Noise registration with the selected device, as a collapsible
+   panel. The title carries the current state. The body offers the two ways
+   to enable the tier, Register (ceremony) or Provision (QR payload), or Unregister. *@
+
+@* An unregistered tier is shown open, because registering it is the next thing to do. *@
+<MudExpansionPanel Expanded="@(!ViewModel!.IsRegistered)">
+    <TitleContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@(ViewModel!.IsRegistered ? Icons.Material.Filled.Phonelink : Icons.Material.Filled.PhonelinkOff)"
+                     Color="@(ViewModel!.IsRegistered ? Color.Success : Color.Default)"
+                     Size="Size.Small" />
+            <MudText Typo="Typo.subtitle2">
+                @ViewModel!.RoleTitle: @StateLabel
+            </MudText>
+        </MudStack>
+    </TitleContent>
+    <ChildContent>
+        @if (ViewModel!.IsRegistered)
+        {
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Medium" Class="vg-method-btn"
+                           StartIcon="@Icons.Material.Filled.LinkOff"
+                           Disabled="@(!ViewModel!.CanRun)" OnClick="@(() => ClickOnce(Unregister))">
+                    Unregister
+                </MudButton>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">@ViewModel!.RegistrationStatus</MudText>
+            </MudStack>
+        }
+        else
+        {
+            @* The two ways to register. Payload entry by hand is hidden, and the
+               view model still supports it. *@
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Medium" Class="vg-method-btn"
+                           StartIcon="@Icons.Material.Filled.Link"
+                           Disabled="@(!ViewModel!.CanRun)" OnClick="@(() => ClickOnce(Register))">
+                    Register
+                </MudButton>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                    @(ViewModel!.DeviceName.Length > 0
+                        ? ViewModel!.RegisterHint
+                        : "Select a device in the device list first.")
+                </MudText>
+            </MudStack>
+            <MudDivider Class="my-2" />
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                @if (ViewModel!.CanScan)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Default" Size="Size.Medium" Class="vg-method-btn"
+                               StartIcon="@Icons.Material.Filled.QrCodeScanner"
+                               Disabled="@(!ViewModel!.CanRun)" OnClick="@(() => ClickOnce(ScanProvisioned))">
+                        Provision
+                    </MudButton>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Scan QR
+                    </MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        Provisioning needs the camera. Scan the QR on a phone.
+                    </MudText>
+                }
+            </MudStack>
+        }
+        @if (ViewModel!.RegisterPrompt.Length > 0)
+        {
+            <MudAlert Severity="Severity.Info" Variant="Variant.Filled" Icon="@Icons.Material.Filled.TouchApp" Class="mt-3">
+                <MudText Typo="Typo.subtitle1">@ViewModel!.RegisterPrompt</MudText>
+            </MudAlert>
+        }
+        else if (ViewModel!.RegisterResult.Length > 0 && ViewModel!.RegisterResult != PrivilegedCommandsViewModel.WorkingText)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@ViewModel!.RegisterResult</MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Class="mt-1 mud-text-secondary" Style="min-height: 1.2em;">@ViewModel!.RegisterResult</MudText>
+        }
+    </ChildContent>
+</MudExpansionPanel>
+
+@code {
+    private string StateLabel => !ViewModel!.IsRegistered ? "Not registered" : ViewModel!.CredentialOrigin switch
+    {
+        CredentialOrigin.Provisioned => "Provisioned",
+        CredentialOrigin.Enrolled => "Enrolled",
+        _ => "Registered",
+    };
+
+    // One named handler per button: ClickOnce keys its single-flight guard on
+    // the handler method, so each button is guarded independently.
+    private Task Register() => ViewModel!.RegisterCommand.Execute().ToTask();
+
+    private Task Unregister() => ViewModel!.UnregisterCommand.Execute().ToTask();
+
+    private Task ScanProvisioned() => ViewModel!.ScanProvisionedCommand.Execute().ToTask();
+
+    private Task SaveProvisioned() => ViewModel!.SaveProvisionedCommand.Execute().ToTask();
+}

@@ -20,123 +20,82 @@ private struct PrivilegeBar: View {
     }
 }
 
-/// The Low and High tabs: the serial number and Echo cards. The device
-/// enforces the tier, so on Low the serial number commands come back
-/// `PERMISSION_DENIED`. A card's bar is blue when this tab's tier may run its
-/// commands and red when the device will refuse them.
+/// The Commands page: the Temperature and Advertising interval cards, run
+/// under the tier chosen at the top. The device enforces the tier, so on Low
+/// the advertising interval commands come back `PERMISSION_DENIED`. A card's
+/// bar is blue when the chosen tier may run its commands and red when the
+/// device will refuse them.
 struct CommandsView: View {
     @Environment(AppModel.self) private var model
-    let tier: Tier
-    @State private var serialInput = String(Int.random(in: 1...65535))
-    @State private var echoInput = "Hello, Verdigris!"
+    @State private var tier: Tier = .high
+    @State private var intervalInput = "100"
 
     var body: some View {
         List {
             Section {
-                DeviceHeader()
-                Text(tier.title)
-                    .font(.title3)
+                Picker("Tier", selection: $tier) {
+                    Text(Tier.high.title).tag(Tier.high)
+                    Text(Tier.low.title).tag(Tier.low)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("tier")
             }
-            Section("Serial Number") {
-                TextField("Serial number", text: $serialInput)
-                    .accessibilityIdentifier("serial-input-\(tier.rawValue)")
+            Section("Temperature") {
+                Button("Read") { Task { await readTemperature() } }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("temperature-read-\(tier.rawValue)")
+                    .disabled(!model.canRun)
+            }
+            .listRowBackground(PrivilegeBar(permitted: true))
+            Section("Advertising interval") {
+                TextField("Milliseconds", text: $intervalInput)
+                    .keyboardType(.numberPad)
+                    .accessibilityIdentifier("interval-input-\(tier.rawValue)")
                 HStack {
-                    Button("Read") { Task { await readSerial() } }
-                        .accessibilityIdentifier("serial-read-\(tier.rawValue)")
-                    Button("Write") { Task { await writeSerial() } }
-                        .accessibilityIdentifier("serial-write-\(tier.rawValue)")
+                    Button("Read") { Task { await readInterval() } }
+                        .accessibilityIdentifier("interval-read-\(tier.rawValue)")
+                    Button("Write") { Task { await writeInterval() } }
+                        .accessibilityIdentifier("interval-write-\(tier.rawValue)")
                 }
                 .buttonStyle(.bordered)
                 .disabled(!model.canRun)
             }
             .listRowBackground(PrivilegeBar(permitted: tier == .high))
-            // The LED card is switched off for now. The LED commands and their
-            // state in the models are kept.
-            // Section("LED 1") {
-            //     HStack(spacing: 16) {
-            //         Button {
-            //             Task { await model.commands.tapLed(tier: tier) }
-            //         } label: {
-            //             ZStack {
-            //                 Circle()
-            //                     .fill(ledColor)
-            //                     .frame(width: 44, height: 44)
-            //                 if model.commands.ledOn[tier] == nil {
-            //                     Image(systemName: "arrow.clockwise")
-            //                         .foregroundStyle(.white)
-            //                 }
-            //             }
-            //         }
-            //         .buttonStyle(.plain)
-            //         .accessibilityIdentifier("led-\(tier.rawValue)")
-            //         .accessibilityLabel(ledLabel)
-            //         .disabled(!model.canRun)
-            //         Text(ledLabel)
-            //             .font(.footnote)
-            //             .accessibilityIdentifier("led-label-\(tier.rawValue)")
-            //         Spacer()
-            //         Button {
-            //             Task { await model.commands.readLed(tier: tier) }
-            //         } label: {
-            //             Image(systemName: "arrow.clockwise")
-            //         }
-            //         .accessibilityIdentifier("led-read-\(tier.rawValue)")
-            //         .help("Read LED state")
-            //         .disabled(!model.canRun)
-            //     }
-            // }
-            Section("Echo") {
-                TextField("Payload", text: $echoInput)
-                    .accessibilityIdentifier("echo-input-\(tier.rawValue)")
-                Button("Write") { Task { await echo() } }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("echo-write-\(tier.rawValue)")
-                    .disabled(!model.canRun)
-            }
-            .listRowBackground(PrivilegeBar(permitted: true))
+        }
+        .navigationTitle("Commands")
+        // The page opens on the high tier, unless the app is registered with the
+        // device in the low tier only.
+        .onAppear {
+            let registered = model.selectedDevice.registered
+            tier = registered?.low != nil && registered?.high == nil ? .low : .high
         }
     }
 
-    private var ledColor: Color {
-        switch model.commands.ledOn[tier] {
-        case .some(true): .yellow
-        case .some(false): .gray
-        case .none: .secondary
+    private func readTemperature() async {
+        if let celsius = await model.commands.run(tier: tier, { try await $0.getTemperature() }) {
+            // The sensor's step is 0.25 °C, which two decimal places show.
+            model.toasts.info("Temperature \(celsius.formatted(.number.precision(.fractionLength(2)))) °C")
         }
     }
 
-    private var ledLabel: String {
-        switch model.commands.ledOn[tier] {
-        case .some(true): "LED 1 is on. Tap to switch it off"
-        case .some(false): "LED 1 is off. Tap to switch it on"
-        case .none: "LED 1 state not read yet. Tap to read it"
+    private func readInterval() async {
+        if let interval = await model.commands.run(tier: tier, { try await $0.getAdvertisingInterval() }) {
+            intervalInput = String(interval)
+            model.toasts.info("Advertising interval \(interval) ms")
         }
     }
 
-    private func readSerial() async {
-        if let name = await model.commands.run(tier: tier, { try await $0.getSerialNumber() }) {
-            model.toasts.info("Advertising as '\(name)'")
-        }
-    }
-
-    private func writeSerial() async {
-        guard let serial = UInt16(serialInput.trimmingCharacters(in: .whitespaces)), serial != 0 else {
-            model.toasts.error("Serial number must be a whole number from 1 to 65535.")
+    /// The device holds the limits and refuses a value outside them. Only
+    /// text that is not a whole number is refused here, because it cannot be
+    /// sent.
+    private func writeInterval() async {
+        guard let milliseconds = UInt32(intervalInput.trimmingCharacters(in: .whitespaces)) else {
+            model.toasts.error("The advertising interval must be a whole number of milliseconds.")
             return
         }
-        if let name = await model.commands.run(tier: tier, { try await $0.setSerialNumber(serial) }) {
-            model.toasts.info("Now advertising as '\(name)'")
-            serialInput = String(Int.random(in: 1...65535))
-        }
-    }
-
-    private func echo() async {
-        let payload = Data(echoInput.utf8)
-        if let reply = await model.commands.run(tier: tier, { try await $0.echo(payload) }) {
-            let text = String(decoding: reply, as: UTF8.self)
-            if !text.isEmpty {
-                model.toasts.info(text)
-            }
+        if let interval = await model.commands.run(tier: tier, { try await $0.setAdvertisingInterval(milliseconds) }) {
+            intervalInput = String(interval)
+            model.toasts.info("Advertising interval is now \(interval) ms")
         }
     }
 }

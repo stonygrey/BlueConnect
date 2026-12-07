@@ -11,9 +11,9 @@ import { usePalette } from './theme';
 import { Body, Button, Caption, Card, Heading } from './widgets';
 
 /**
- * The firmware update card of the Tools tab: the version the device runs, the
+ * The firmware update card of the Firmware page: the version the device runs, the
  * image file to send, and the update's progress. The device accepts an update
- * only on a high privilege session, so the buttons need a high pairing.
+ * only on a high privilege session, so the buttons need a high registration.
  */
 export function UpdateCard() {
   const app = useApp();
@@ -21,11 +21,11 @@ export function UpdateCard() {
   useObservable(app.selected);
   useObservable(app.commands);
   useObservable(app.loop);
-  useObservable(app.pairings);
+  useObservable(app.registrations);
   const palette = usePalette();
   const update = app.update;
-  const paired = app.selected.paired?.high != null;
-  const canRun = paired && !app.commands.isBusy && !app.loop.isRunning;
+  const registered = app.selected.registered?.high != null;
+  const canRun = registered && !app.commands.isBusy && !app.loop.isRunning;
   const image = update.image;
 
   /** Shows the platform's file picker and passes the chosen file to the update model. */
@@ -60,7 +60,7 @@ export function UpdateCard() {
         </View>
       ) : null}
       {update.status.length > 0 ? <Body testID="update-status">{update.status}</Body> : null}
-      {!paired ? <Caption>An update needs a high privilege pairing with the device.</Caption> : null}
+      {!registered ? <Caption>An update needs a high privilege registration with the device.</Caption> : null}
     </Card>
   );
 }

@@ -9,27 +9,37 @@ import Foundation
 /// goes to the device in a `McuMgr` command on a high privilege Noise session,
 /// and the command's reply is the frame MCUmgr answered with.
 ///
-/// The session is opened by `open` when a frame is first sent, and again
-/// after the device has reset into new firmware. `open` finds the device in
+/// A frame goes through the session `held` returns when there is one, which
+/// is the session the user opened on the device's page. Otherwise the session
+/// is opened by `open` when a frame is first sent, and again after the device
+/// has reset into new firmware. `open` finds the device in
 /// the scan list, so a device that has changed its address is still reached.
 ///
-/// The library's own timeout for a frame is not applied. `VerdigrisPeripheral`
+/// The library's own timeout for a frame is not applied. `SecurePeripheral`
 /// ends a command that has had no reply after `mcuMgrTimeout`.
 @MainActor
 final class NoiseMcuMgrTransport: @preconcurrency McuMgrTransport {
     /// The library's limit on the first upload chunk. Later chunks are as
     /// long as the buffer size the device reports, which is
-    /// `VerdigrisPeripheral.maxMcuMgrFrame`.
+    /// `SecurePeripheral.maxMcuMgrFrame`.
     var mtu: Int! = 1024
     let mode: McuMgrTransportMode = .default
 
-    private let open: @MainActor () async throws -> VerdigrisPeripheral
-    private var session: VerdigrisPeripheral?
-    private var opening: Task<VerdigrisPeripheral, any Error>?
+    private let held: @MainActor () throws -> SecurePeripheral?
+    private let open: @MainActor () async throws -> SecurePeripheral
+    /// The held session whose disconnection is being watched for.
+    private var watched: SecurePeripheral?
+    private var heldWatcher: Task<Void, Never>?
+    private var session: SecurePeripheral?
+    private var opening: Task<SecurePeripheral, any Error>?
     private var watcher: Task<Void, Never>?
     private var observers: [any ConnectionObserver] = []
 
-    init(open: @escaping @MainActor () async throws -> VerdigrisPeripheral) {
+    init(
+        held: @escaping @MainActor () throws -> SecurePeripheral?,
+        open: @escaping @MainActor () async throws -> SecurePeripheral
+    ) {
+        self.held = held
         self.open = open
     }
 
@@ -54,20 +64,24 @@ final class NoiseMcuMgrTransport: @preconcurrency McuMgrTransport {
 
     private func exchange(_ frame: Data) async throws -> Data {
         // On this error the library sends shorter upload chunks.
-        guard frame.count <= VerdigrisPeripheral.maxMcuMgrFrame else {
+        guard frame.count <= SecurePeripheral.maxMcuMgrFrame else {
             throw McuMgrTransportError.insufficientMtu(mtu: 1024)
         }
-        let verdigris = try await connected()
+        if let held = try held() {
+            watch(held)
+            return try await held.mcuMgr(frame: frame)
+        }
+        let secure = try await connected()
         do {
-            return try await verdigris.mcuMgr(frame: frame)
+            return try await secure.mcuMgr(frame: frame)
         } catch {
-            await drop(verdigris)
+            await drop(secure)
             throw error
         }
     }
 
     /// The open session, or a new one.
-    private func connected() async throws -> VerdigrisPeripheral {
+    private func connected() async throws -> SecurePeripheral {
         if let session {
             return session
         }
@@ -77,26 +91,41 @@ final class NoiseMcuMgrTransport: @preconcurrency McuMgrTransport {
         let task = Task { try await open() }
         opening = task
         defer { opening = nil }
-        let verdigris = try await task.value
-        session = verdigris
+        let secure = try await task.value
+        session = secure
         watcher = Task { [weak self] in
-            for await state in verdigris.peripheral.states() where state == .disconnected {
-                await self?.drop(verdigris)
+            for await state in secure.peripheral.states() where state == .disconnected {
+                await self?.drop(secure)
                 return
             }
         }
         notify(.connected)
-        return verdigris
+        return secure
+    }
+
+    /// Reports the disconnection of a held session to the library, whose
+    /// reset step waits for it. The session is not this transport's to close.
+    private func watch(_ held: SecurePeripheral) {
+        guard watched !== held else { return }
+        watched = held
+        heldWatcher?.cancel()
+        heldWatcher = Task { [weak self] in
+            for await state in held.peripheral.states() where state == .disconnected {
+                self?.notify(.disconnected(expected: false))
+                return
+            }
+        }
+        notify(.connected)
     }
 
     /// Closes the session, so that the next frame opens a new one, and reports
     /// the disconnection to the library, whose reset step waits for it.
-    private func drop(_ verdigris: VerdigrisPeripheral) async {
-        guard session === verdigris else { return }
+    private func drop(_ secure: SecurePeripheral) async {
+        guard session === secure else { return }
         session = nil
         watcher?.cancel()
         watcher = nil
-        await verdigris.close()
+        await secure.close()
         notify(.disconnected(expected: false))
     }
 
@@ -109,7 +138,11 @@ final class NoiseMcuMgrTransport: @preconcurrency McuMgrTransport {
     func connect(_ callback: @escaping ConnectionCallback) {
         Task {
             do {
-                _ = try await connected()
+                if let held = try held() {
+                    watch(held)
+                } else {
+                    _ = try await connected()
+                }
                 callback(.connected)
             } catch {
                 callback(.failed(error))
@@ -119,6 +152,9 @@ final class NoiseMcuMgrTransport: @preconcurrency McuMgrTransport {
 
     func close() {
         observers.removeAll()
+        heldWatcher?.cancel()
+        heldWatcher = nil
+        watched = nil
         Task {
             if let session {
                 await drop(session)

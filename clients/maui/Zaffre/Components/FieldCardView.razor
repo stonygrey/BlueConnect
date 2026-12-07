@@ -1,0 +1,88 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@* One decoded field of an advertisement: its title, where its bytes are,
+   and its parts. AdvertisementView in Zaffre.Core builds the parts, and this
+   component draws each kind. *@
+
+<MudPaper Elevation="1" Class="pa-3">
+    <MudStack Spacing="2">
+        <div class="vg-card-head">
+            <MudText Typo="Typo.subtitle1">@Card.Title</MudText>
+            @if (Card.Location is not null)
+            {
+                <span class="vg-mono vg-location">@Card.Location</span>
+            }
+        </div>
+        @foreach (var part in Card.Parts)
+        {
+            @switch (part)
+            {
+                case ValuePart value:
+                    <div class="@(value.IsMono ? "vg-mono vg-value" : "vg-value")">@value.Text</div>
+                    break;
+
+                case LinePart line:
+                    <div class="vg-line">
+                        @if (line.IsCheck)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" Color="Color.Success" />
+                        }
+                        @line.Text
+                    </div>
+                    break;
+
+                case SubFieldPart field:
+                    <div>
+                        <div class="vg-sub-head"><span>@field.Label</span><span class="vg-mono">@field.Location</span></div>
+                        <div><span class="@(field.IsMono ? "vg-mono" : null)">@field.Value</span></div>
+                    </div>
+                    break;
+
+                case StatusPart status:
+                    <div>
+                        <div class="vg-sub-head"><span>Status <span class="vg-mono vg-strong">0x@(status.Status.ToString("X2"))</span></span><span class="vg-mono">@status.Location</span></div>
+                        <div class="vg-bits">
+                            @for (var bit = 7; bit >= 0; bit--)
+                            {
+                                <div>
+                                    <div class="vg-bit-index">@bit</div>
+                                    <div class="vg-bit @BitClass(bit)">@((status.Status >> bit) & 1)</div>
+                                </div>
+                            }
+                        </div>
+                        <InfoList Rows="@status.Meaning" />
+                    </div>
+                    break;
+
+                case TokenPart token:
+                    <div>
+                        <div class="vg-sub-head"><span>@token.Label</span><span class="vg-mono">@token.Location</span></div>
+                        <dl class="vg-token">
+                            <dt>Nonce</dt><dd class="vg-mono">@token.Nonce</dd>
+                            <dt>Tag</dt><dd class="vg-mono">@token.Tag</dd>
+                        </dl>
+                        <div class="vg-line">
+                            @if (token.Matches)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" Color="Color.Success" />
+                            }
+                            @token.Verdict
+                        </div>
+                    </div>
+                    break;
+            }
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public FieldCard Card { get; set; } = null!;
+
+    // Bits 7 to 5 are the model, 4 to 2 are reserved, 1 and 0 are the slots.
+    private static string BitClass(int bit) => bit switch
+    {
+        >= 5 => "vg-bit-model",
+        >= 2 => "vg-bit-reserved",
+        _ => "vg-bit-slot",
+    };
+}

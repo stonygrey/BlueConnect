@@ -10,26 +10,26 @@ final class SegmentLinkTests: XCTestCase {
     func testRoundTripAtDefaultMtu() async throws {
         for length in [0, 1, 19, 20, 38, 323] {
             let message = payload(length)
-            let echoed = try await echo(message, mtu: 20)
-            XCTAssertEqual(echoed, message, "length \(length)")
+            let received = try await roundTrip(message, mtu: 20)
+            XCTAssertEqual(received, message, "length \(length)")
         }
     }
 
     func testRoundTripExactlyOneSegment() async throws {
-        let echoed = try await echo(payload(19), mtu: 20)
-        XCTAssertEqual(echoed, payload(19))
+        let received = try await roundTrip(payload(19), mtu: 20)
+        XCTAssertEqual(received, payload(19))
     }
 
     func testRoundTripOneByteIntoASecondSegment() async throws {
-        let echoed = try await echo(payload(20), mtu: 20)
-        XCTAssertEqual(echoed, payload(20))
+        let received = try await roundTrip(payload(20), mtu: 20)
+        XCTAssertEqual(received, payload(20))
     }
 
     func testRoundTripWrapsSeqModulo16() async throws {
         // 17 segments at P=20 (cap 19) forces seq to wrap.
         let message = payload(17 * 19)
-        let echoed = try await echo(message, mtu: 20)
-        XCTAssertEqual(echoed, message)
+        let received = try await roundTrip(message, mtu: 20)
+        XCTAssertEqual(received, message)
     }
 
     func testTwoMessagesOnTheSameLink() async throws {
@@ -225,7 +225,7 @@ final class SegmentLinkTests: XCTestCase {
         XCTAssertTrue(pipe.written.isEmpty)
     }
 
-    private func echo(_ message: Data, mtu: Int) async throws -> Data {
+    private func roundTrip(_ message: Data, mtu: Int) async throws -> Data {
         let (a, b) = LoopbackPipe.pair(mtu: mtu)
         let send = SegmentLink(peripheral: a, maxMessage: cap)
         let recv = SegmentLink(peripheral: b, maxMessage: cap)

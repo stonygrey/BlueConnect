@@ -2,29 +2,30 @@
 
 # BlueConnect / Zaffre
 
-This repository is an exercise in securing a BLE connection at the application level, optionally without a Bluetooth bond. It contains firmware for a Nordic development kit and a test app that connects to it. The code is not production ready, and it has not been independently audited.
+This repository demonstrates one approach to building a BLE product where security and privacy are critical and implemented at the application level. Bluetooth bonds are optional. The repository contains firmware for a Nordic development kit and Zaffre, an engineering app for the device. The code is not production ready, and it has not been independently audited.
 
 A connection works like this:
 
 - Every connection is encrypted and mutually authenticated with Noise. The clients use [Torann](https://github.com/stonygrey/torann).
-- A pairing ceremony fixes who the two ends are. A person confirms it with a button press on the device.
-- A paired client finds the device after its [private address](https://www.bluetooth.com/blog/enhancing-device-privacy-and-energy-efficiency-with-bluetooth-randomized-rpa-updates/) changes. No bond is required for that.
+- A registration ceremony fixes who the two ends are. A person confirms it with a button press on the device.
+- A registered client finds the device after its [private address](https://www.bluetooth.com/blog/enhancing-device-privacy-and-energy-efficiency-with-bluetooth-randomized-rpa-updates/) changes. No bond is required for that.
 - The device pins one client key at low privilege and one at high. It runs a command only when the session's tier allows it.
 
 BLE link-layer encryption is not enabled by default but there's nothing here that prevents its use. A phone does not have to bond with each peripheral to keep track of it across address changes, including peripherals whose advertisements contain no identifying information (e.g. a serial number).
 
-## Test app
+## Zaffre
 
-The Zaffre test app scans, connects, runs one command, and disconnects. The Noise tab pairs or provisions each tier. The Low and High tabs run commands at that tier.
+Zaffre is an engineering app for the device. It supports link authentication and connectivity as described elsewhere.
 
-| Find | Pair | Run |
+|  |  |  |
 |:----:|:-----:|:----:|
-| ![Find](documents/scan.png) | ![Pair](documents/noise.png) | ![Run](documents/high.png) |
+| ![Find](documents/scan.png) | ![Secure](documents/noise.png) | ![Run](documents/high.png) |
 
-There are five clients:
+There are six clients:
 
 | Client | Stack | Platforms |
 |---|---|---|
+| `tools/Zaffre.Cli` | C#, .NET, command line | macOS, Windows |
 | `clients/maui` | C#, .NET MAUI | iOS, Android, Mac Catalyst, Windows |
 | `clients/swift` | Swift, SwiftUI | iOS, Mac Catalyst |
 | `clients/kotlin` | Kotlin, Jetpack Compose | Android |
@@ -37,24 +38,46 @@ Each client keeps its protocol code in a platform-independent library, so its te
 
 The firmware (`firmware/noise/`) runs on the [nRF54L15-DK](https://www.digikey.com/en/products/detail/nordic-semiconductor-asa/NRF54L15-DK/25601516) by default. The GATT service, segmentation, and command dispatch are under `firmware/common/`.
 
-- Button 2 confirms a low-privilege pairing and Button 3 a high one.
-- A short press of either button also starts pairing mode, in which the device advertises its serial number. The button can be pressed before the app asks or after.
+- The first button confirms a low-privilege registration and the second button a high one.
+- A short press of either button also starts registration mode, in which the device advertises its serial number. The button can be pressed before the app asks or after.
 - A tier can instead be provisioned over USB or enrolled from a QR code, with `lib/device noise-provision`.
 
-The commands are defined in `proto/verdigris.proto`.
+The commands are defined in two files. `proto/link.proto` has the commands the libraries send themselves: registration, enrollment, MCUmgr, and `Close`. `proto/application.proto` has the commands of the product, which a product replaces with its own.
+
+## Adapting it to another device
+
+Some steps to adapt this code to your project. An AI agent can do them from `.claude/skills/adapt/SKILL.md`, which Claude Code runs as `/adapt`.
+
+1. Set the product's values in `lib/product.json`: the GAP device name, the company id, the GATT UUIDs, and a name for each model code that a file under `firmware/noise/boards/` sends as `CONFIG_BLUECONNECT_MODEL`. The three UUIDs share the base in `gatt.base`, and the update image's file name starts with the device name in lower case. `lib/generate` writes the values into the firmware and each library's `ProductConstants` file, so those files are not edited by hand. `lib/product.py` lists them. A shipped product uses the company id the Bluetooth SIG assigned to it, because the SIG reserves `0xFFFF` for tests.
+2. Replace `proto/application.proto` with the product's commands. Keep the `reserved 1 to 3, 100 to 199;` line in `Request` and `Response`, because `proto/link.proto` uses those field numbers. Set the nanopb buffer sizes in `proto/application.options`.
+3. Replace `firmware/common/src/application.c`. `application_handle()` runs a command, and `required_privilege()` gives the tier each command needs. A value that a command keeps across a reset is saved and read back in the same file (e.g. `application_setting()` reads the stored advertising interval at start).
+4. Run `lib/generate` and commit what it writes: the product values of step 1, and the protobuf code in each library and app. A checkout builds without running it.
+5. In each app, rewrite the application commands and the Commands page. The commands are in `ApplicationCommands.cs`, `ApplicationCommands.swift`, `ApplicationCommands.kt`, `application_commands.dart`, and `applicationCommands.ts`. Each one encodes a request, calls the library's `send`, and decodes the response.
+
+`lib/zaffre` builds its application commands and its script functions from the descriptors of `proto/application.proto`, so new commands appear automatically.
+
+Each app has its own application id and display name. They are in `clients/maui/Zaffre/Zaffre.csproj`, `clients/swift/ZaffreSwift/project.yml`, `clients/kotlin/app/build.gradle.kts` and its `AndroidManifest.xml`, `clients/react-native/zaffre_rn/app.json`, and, for Flutter, `android/app/build.gradle.kts`, the iOS and macOS Xcode projects, and `ios/Runner/Info.plist` under `clients/flutter/zaffre_flutter`.
+
+Each library logs every request and response in plaintext unless `logPlaintext` in its `BlueConnectOptions` is false. A product whose commands carry secrets sets it to false.
+
+The two keys are not committed, so a product's checkout makes its own. Every build needs the firmware signing key, so the firmware scripts create `lib/firmware-signing.key` when it does not exist.
 
 ## Run it
 
 With nRF Connect SDK v3.4.0 and J-Link installed, build and flash the firmware:
 
 ```bash
-# default board nrf54l15dk/nrf54l15/cpuapp; BOARD=nrf52840dk/nrf52840 for the older kit
+# default board nrf54l15dk/nrf54l15/cpuapp; BOARD=nrf52840dk/nrf52840 for the older kit,
+# BOARD=nrf7002dk/nrf5340/cpuapp for the nRF7002 DK
 lib/flash-firmware
 ```
 
 Each client needs its own toolchain and signing file ([documents/clients.md](documents/clients.md)). Then build and start one:
 
 ```bash
+# Command line, macOS
+lib/zaffre scan
+
 # MAUI, Mac Catalyst. Launch with `open`, not the bundle binary, so that
 # macOS grants Bluetooth to the app and not to the shell.
 dotnet build clients/maui/Zaffre/Zaffre.csproj -f net11.0-maccatalyst -t:Rebuild
@@ -79,8 +102,9 @@ npx expo start
 ## Documents
 
 - [Build & deploy](documents/build-deploy.md): the Nordic toolchain and the `lib` scripts.
-- [Clients](documents/clients.md): builds and hardware tests for the five clients.
-- [Noise link security](documents/security.md): the handshake, pairing, and finding a paired device.
+- [Clients](documents/clients.md): builds and hardware tests for the six clients.
+- [Scripting](documents/scripting.md): the JavaScript functions of `lib/zaffre run`.
+- [Noise link security](documents/security.md): the handshake, registration, and finding a registered device.
 - [GATT framing](documents/ble-framing.md): how messages are segmented.
 
 ## License

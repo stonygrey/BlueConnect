@@ -4,33 +4,45 @@
 import BlueConnect
 import SwiftUI
 
-/// The five tabs: Devices, Noise, High, Low, and Tools. Every tab opens with no
-/// device selected, and its buttons are disabled until one is. Toasts overlay
-/// everything.
+/// The app's three columns: the device list, the selected device's sections,
+/// and the open section's page. A wide window shows them side by side. A
+/// narrow one shows one at a time, and each selection opens the next. Toasts
+/// overlay everything.
 struct ContentView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
-        TabView(selection: $model.tab) {
-            Tab("Devices", systemImage: "antenna.radiowaves.left.and.right", value: AppTab.devices) {
-                ScanView()
+        NavigationSplitView(preferredCompactColumn: $model.compactColumn) {
+            ScanView()
+        } content: {
+            DeviceView()
+        } detail: {
+            // A new stack for each section, so that a command page opened in
+            // one section is closed when another is selected.
+            NavigationStack {
+                SectionView(section: model.section)
             }
-            Tab("Noise", systemImage: "lock.shield", value: AppTab.noise) {
-                NoiseView()
-            }
-            Tab("High", systemImage: "arrow.up.circle", value: AppTab.high) {
-                CommandsView(tier: .high)
-            }
-            Tab("Low", systemImage: "arrow.down.circle", value: AppTab.low) {
-                CommandsView(tier: .low)
-            }
-            Tab("Tools", systemImage: "wrench.and.screwdriver", value: AppTab.tools) {
-                ToolsView()
-            }
+            .id(model.section)
         }
         .overlay(alignment: .bottom) {
             ToastOverlay()
+        }
+    }
+}
+
+/// The page of one section.
+private struct SectionView: View {
+    let section: AppSection?
+
+    var body: some View {
+        switch section {
+        case .security: SecurityView()
+        case .commands: CommandsView()
+        case .firmware: FirmwareView()
+        case .mcumgr: McuMgrView()
+        case .soak: SoakView()
+        case nil: ContentUnavailableView("Select a section", systemImage: "sidebar.left")
         }
     }
 }

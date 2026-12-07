@@ -1,0 +1,91 @@
+// Copyright © 2026 Stony Grey LLC.
+// SPDX-License-Identifier: MIT
+// The link commands, which the BlueConnect libraries and the firmware's
+// BlueConnect service send and serve themselves: registration, enrollment, MCUmgr,
+// and Close.
+//
+// A request and its response travel sealed, after GATT segmentation
+// (documents/ble-framing.md). Request and Response here and in
+// application.proto describe the same two messages on the wire. This file
+// uses field numbers 1 to 3 and 100 to 199, and application.proto uses the
+// rest. A decoder skips the numbers it does not declare, so each side decodes
+// a message with its own file and reads only its own fields.
+syntax = "proto3";
+
+package link;
+
+option csharp_namespace = "StonyGrey.BlueConnect.Link.Protocol";
+
+enum Status {
+  STATUS_OK = 0;
+  STATUS_UNKNOWN_OP = 1;
+  STATUS_INVALID_ARGUMENT = 2;
+  STATUS_OUT_OF_RANGE = 3;
+  STATUS_INTERNAL = 4;
+  STATUS_BUSY = 5;
+  // The session is not authenticated (no registration matches the session key),
+  // or the registration ceremony was not confirmed on the device.
+  STATUS_UNAUTHENTICATED = 6;
+  // The session is authenticated but its privilege tier does not permit
+  // this command.
+  STATUS_PERMISSION_DENIED = 7;
+}
+
+// Privilege tier granted by a registration ceremony and bound to the client key.
+enum Privilege {
+  PRIVILEGE_LOW = 0;
+  PRIVILEGE_HIGH = 1;
+}
+
+// Registration, inside a secure session. The device waits for its button and then
+// pins the session's client key into the requested slot. Unregister clears the
+// caller's own slot.
+message RegisterRequest { Privilege privilege = 1; }
+message UnregisterRequest {}
+message AckResponse {}
+
+// Enrollment, inside a session opened with the device's enrollment key. Pins
+// the given client public key into the low slot, replacing any occupant.
+message EnrollRequest { bytes client_public_key = 1; }
+
+// One MCUmgr frame in each direction: an SMP header and its CBOR body. The
+// device passes the request to Zephyr's MCUmgr and returns MCUmgr's reply.
+// MCUmgr serves the image and OS groups, which is how a firmware update is
+// sent, started, and confirmed. High privilege.
+message McuMgrRequest { bytes frame = 1; }
+message McuMgrResponse { bytes frame = 1; }
+
+// Close is the last request of a session. The device sends an AckResponse
+// and then ends the connection itself. Android keeps the radio link up for
+// some seconds after an app disconnects, and the device does not advertise
+// until the link has ended. When the device ends the link, the phone reports
+// the disconnection at once and the device advertises again. Any session may
+// send Close.
+message CloseRequest {}
+
+// The sender numbers each request, and the response carries the same id. A
+// request with no member of `op` set is an application request.
+message Request {
+  uint32 id = 1;
+  reserved 2, 3;
+  oneof op {
+    RegisterRequest register_client = 100;
+    UnregisterRequest unregister_client = 101;
+    EnrollRequest enroll = 102;
+    McuMgrRequest mcumgr = 103;
+    CloseRequest close = 104;
+  }
+}
+
+// The device sets id, status, and detail on every response, including the
+// response to an application request. A response with a status other than
+// STATUS_OK has no result.
+message Response {
+  uint32 id = 1;
+  Status status = 2;
+  string detail = 3;
+  oneof result {
+    AckResponse ack = 100;
+    McuMgrResponse mcumgr = 101;
+  }
+}

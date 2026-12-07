@@ -4,7 +4,7 @@
 
 /* Firmware update. Zephyr's MCUmgr serves the image and OS command groups, and
  * this file is its only transport: each MCUmgr frame arrives in a McuMgr
- * command from verdigris.c, which has already decrypted it and checked the
+ * command from gatt_service.c, which has already decrypted it and checked the
  * session's privilege. MCUmgr's Bluetooth, UART, and shell transports are not
  * built, so no frame reaches MCUmgr outside a Noise session.
  */
@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 /* The longest MCUmgr frame in either direction. Must match the frame bounds in
- * proto/verdigris.options.
+ * proto/link.options.
  */
 #define DFU_FRAME_MAX 2048
 
@@ -34,7 +34,7 @@ enum dfu_result {
 void dfu_init(void);
 
 /* True once after MCUmgr has accepted the first chunk of an image upload.
- * verdigris.c then requests a short connection interval for the transfer.
+ * gatt_service.c then requests a short connection interval for the transfer.
  */
 bool dfu_upload_started(void);
 

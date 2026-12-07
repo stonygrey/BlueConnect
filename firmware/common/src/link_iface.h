@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* The link contract between the shared Verdigris dispatcher and the Noise
+/* The link contract between the shared BlueConnect dispatcher and the Noise
  * link implementation, firmware/noise/src/link.c. The link's own API
  * (ceremony, provisioning) is in link.h alongside its implementation.
  */
@@ -22,8 +22,9 @@
 #define LINK_TAG_LEN 16
 
 /* Bits of the advertised status byte, an unauthenticated hint: bits 0 and 1 say
- * which slots are pinned. The other bits are sent as zero. Must match
- * BlueConnectConstants on the host.
+ * which slots are pinned. Bits 7 to 5 are the model code, which app_main.c
+ * adds, and bits 4 to 2 are sent as zero. Must match BlueConnectConstants on
+ * the host.
  */
 #define LINK_STATUS_LOW_SLOT 0x01
 #define LINK_STATUS_HIGH_SLOT 0x02
@@ -39,7 +40,7 @@
 #define LINK_ADV_TOKENS_LEN (2 * LINK_ADV_TOKEN_LEN)
 
 /* Capacity of the dispatcher's handshake reply buffer (a static buffer in
- * verdigris.c, not stack). XX message 2, the largest reply, is 96 bytes.
+ * gatt_service.c, not stack). XX message 2, the largest reply, is 96 bytes.
  */
 #define LINK_HS_OUT_CAP 512
 
@@ -53,24 +54,24 @@ enum link_privilege {
 	LINK_PRIV_ENROLL = 3,
 };
 
-enum link_pair_result {
-	LINK_PAIR_OK,
-	LINK_PAIR_UNCONFIRMED,
-	LINK_PAIR_TIER_MISMATCH,
-	LINK_PAIR_NO_SESSION,
+enum link_register_result {
+	LINK_REGISTER_OK,
+	LINK_REGISTER_UNCONFIRMED,
+	LINK_REGISTER_TIER_MISMATCH,
+	LINK_REGISTER_NO_SESSION,
 	/* The slot was provisioned over USB; no ceremony may touch it. */
-	LINK_PAIR_LOCKED,
+	LINK_REGISTER_LOCKED,
 };
 
 /* Called by the shared chassis (app_main.c) after settings_load(): the app's
- * src/main.c shim initializes the link implementation and the pairing UI.
+ * src/main.c shim initializes the link implementation and the registration UI.
  */
 void link_app_init(void);
 
 void link_reset(void);
 
 /* Writes fresh tokens for both slots. An empty slot gets random bytes, so
- * the layout does not depend on the pairing state.
+ * the layout does not depend on the registration state.
  */
 void link_adv_tokens(uint8_t out[LINK_ADV_TOKENS_LEN]);
 
@@ -87,12 +88,12 @@ bool link_encrypt(const uint8_t *in, size_t in_len,
 bool link_decrypt(const uint8_t *in, size_t in_len,
 		  uint8_t *out, size_t out_cap, size_t *out_len);
 
-enum link_pair_result link_pair(enum link_privilege privilege);
+enum link_register_result link_register(enum link_privilege privilege);
 
 /* Clears the caller's own slot. Returns false for a slot provisioned over USB
  * and for an enrollment session.
  */
-bool link_unpair_slot(enum link_privilege privilege);
+bool link_unregister_slot(enum link_privilege privilege);
 
 /* Pins `key` into the low slot from an enrollment session, replacing any
  * occupant. Returns false for any other session, or when the low slot is

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 //
 // The protocol library: segments, frames, the Noise link over Torann, and the
-// Verdigris commands. A plain JVM module so that its tests run without a
-// device or an emulator. The Android backend is in :app.
+// link commands. A plain JVM module so that its tests run without a
+// device or an emulator. The Android backend is in :blueconnect-android.
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -22,7 +22,7 @@ kotlin {
 
 sourceSets {
     main {
-        // lib/gen-proto writes the protobuf code here from proto/verdigris.proto.
+        // lib/generate writes the protobuf code here from proto/link.proto.
         java.srcDir("src/generated/java")
         kotlin.srcDir("src/generated/kotlin")
     }

@@ -1,0 +1,26 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inject NavigationManager Navigation
+
+@* The Decoded and Raw control at the top of the two advertisement screens.
+   It replaces the screen in the history, so Back returns to the page the
+   user came from. *@
+
+<MudToggleGroup T="bool" Value="@Raw" ValueChanged="Switch" Color="Color.Primary"
+                SelectionMode="SelectionMode.SingleSelection" Class="mb-3">
+    <MudToggleItem id="advertisement-view-decoded" Value="false" Text="Decoded" />
+    <MudToggleItem id="advertisement-view-raw" Value="true" Text="Raw" />
+</MudToggleGroup>
+
+@code {
+    /// <summary>True on the Raw screen.</summary>
+    [Parameter] public bool Raw { get; set; }
+
+    private void Switch(bool raw)
+    {
+        if (raw != Raw)
+        {
+            Navigation.NavigateTo(raw ? "/advertisement/raw" : "/advertisement", replace: true);
+        }
+    }
+}

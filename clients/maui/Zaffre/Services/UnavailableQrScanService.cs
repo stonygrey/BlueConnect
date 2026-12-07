@@ -7,8 +7,8 @@ namespace Zaffre.Services;
 
 /// <summary>
 /// The no-camera fallback (Windows, and any platform until the scanner is
-/// registered): scanning reports unsupported and the pairing card shows
-/// no Provision button.
+/// registered): scanning reports unsupported and the tier cards on the Security
+/// page show no Provision button.
 /// </summary>
 public sealed class UnavailableQrScanService : IQrScanService
 {

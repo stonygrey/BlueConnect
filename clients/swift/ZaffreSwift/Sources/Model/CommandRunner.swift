@@ -4,66 +4,74 @@
 import BlueConnect
 import Foundation
 
-/// Runs one Verdigris command at a time against the selected device: each
-/// command looks the device up in the scan list, opens its own connection,
-/// runs, disconnects, and releases the peripheral.
+/// Runs one command at a time against the selected device. A command uses the
+/// session the user opened on the device's page when there is one. Otherwise
+/// it looks the device up in the scan list, opens its own connection, runs,
+/// disconnects, and releases the peripheral.
 @MainActor
 @Observable
 final class CommandRunner {
     private let scanner: any BleScanner
-    private let options: BlueConnectOptions
-    private let pairings: Pairings
+    private let options: SessionOptions
+    private let registrations: Registrations
     private let selectedDevice: SelectedDevice
+    private let deviceSession: DeviceSession
     private let toasts: Toasts
 
     private(set) var isBusy = false
-    /// LED 1 as last reported by the device, per tier page; nil until read.
-    private(set) var ledOn: [Tier: Bool] = [:]
-    /// The pairing card's result line.
-    private(set) var pairResult: [Tier: String] = [:]
+    /// The registration card's result line.
+    private(set) var registerResult: [Tier: String] = [:]
 
     init(
-        scanner: any BleScanner, options: BlueConnectOptions, pairings: Pairings, selectedDevice: SelectedDevice,
-        toasts: Toasts
+        scanner: any BleScanner, options: SessionOptions, registrations: Registrations, selectedDevice: SelectedDevice,
+        deviceSession: DeviceSession, toasts: Toasts
     ) {
         self.scanner = scanner
         self.options = options
-        self.pairings = pairings
+        self.registrations = registrations
         self.selectedDevice = selectedDevice
+        self.deviceSession = deviceSession
         self.toasts = toasts
     }
 
-    /// Find the selected device, connect, run `body`, disconnect, close. The
-    /// connection is never kept between commands.
+    /// Find the selected device, connect, run `body`, and close the session, which disconnects.
     private func session<T: Sendable>(
-        security: LinkSecurity, _ body: @Sendable (VerdigrisPeripheral) async throws -> T
+        security: LinkSecurity, _ body: @Sendable (SecurePeripheral) async throws -> T
     ) async throws -> T {
         let device = try await selectedDevice.find()
         let peripheral = try scanner.createPeripheral(device)
-        let verdigris = VerdigrisPeripheral(peripheral: peripheral, options: options, security: security)
+        let secure = SecurePeripheral(peripheral: peripheral, options: options.current, security: security)
         do {
             try await peripheral.connect()
-            let result = try await body(verdigris)
-            try await peripheral.disconnect()
-            await verdigris.close()
+            let result = try await body(secure)
+            await secure.close()
             return result
         } catch {
-            await verdigris.close()
+            await secure.close()
             throw error
         }
     }
 
-    /// A command on the session of the app's pairing with the selected device
-    /// in the tier. A failure becomes an error toast with the message, and
+    /// A command on the open session, or on a session of the app's registration
+    /// with the selected device in the tier. A failure becomes an error toast with the message, and
     /// nil is returned.
-    func run<T: Sendable>(tier: Tier, _ body: @Sendable (VerdigrisPeripheral) async throws -> T) async -> T? {
+    func run<T: Sendable>(tier: Tier, _ body: @Sendable (SecurePeripheral) async throws -> T) async -> T? {
         guard !isBusy else { return nil }
         isBusy = true
         defer { isBusy = false }
         do {
-            return try await session(security: pairings.security(for: selectedDevice.id, tier: tier), body)
+            if let open = deviceSession.peripheral(for: selectedDevice.id) {
+                // A session has one tier, and the device checks each command
+                // against it.
+                guard deviceSession.tier == tier else {
+                    throw BlueConnectError.invalidOperation(
+                        "The open session is \(deviceSession.tier?.rawValue ?? "") privilege. Disconnect to run a \(tier.rawValue) privilege command.")
+                }
+                return try await body(open)
+            }
+            return try await session(security: registrations.security(for: selectedDevice.id, tier: tier), body)
         } catch {
-            appLogger.warning("Verdigris command failed against '\(self.selectedDevice.name ?? "", privacy: .public)': \(describe(error), privacy: .public)")
+            appLogger.warning("Command failed against '\(self.selectedDevice.name ?? "", privacy: .public)': \(describe(error), privacy: .public)")
             toasts.error(describe(error))
             return nil
         }
@@ -83,46 +91,32 @@ final class CommandRunner {
         }
     }
 
-    func readLed(tier: Tier) async {
-        if let on = await run(tier: tier, { try await $0.getLed() }) {
-            ledOn[tier] = on
-        }
-    }
-
-    /// Tap on the LED: read it when unknown, otherwise switch it.
-    func tapLed(tier: Tier) async {
-        guard let current = ledOn[tier] else {
-            await readLed(tier: tier)
-            return
-        }
-        if let on = await run(tier: tier, { try await $0.setLed(!current) }) {
-            ledOn[tier] = on
-        }
-    }
-
-    /// The ceremony: an XX session that accepts any device key, then `Pair`,
+    /// The ceremony: an XX session that accepts any device key, then `Register`,
     /// then the button on the board. On Ack the device key is pinned for the
     /// tier and the selection moves to the device id.
-    func pair(tier: Tier) async {
+    func register(tier: Tier) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
-        pairResult[tier] = "Press \(tier.button) on the device to confirm…"
+        let button = DeviceModels.confirmButton(tier)
+        registerResult[tier] = "Press \(button) on the device to confirm…"
+        // Registration needs its own connection, and the device accepts one.
+        await deviceSession.close()
         do {
             let device = try await selectedDevice.find()
-            let key = try await session(security: pairings.pairingSecurity(for: tier)) {
+            let key = try await session(security: registrations.registrationSecurity(for: tier)) {
                 // The marker a hardware test watches for to confirm over USB.
-                appLogger.info("ZAFFRE-PAIR: armed \(tier.rawValue, privacy: .public)")
-                return try await $0.pair(tier.privilege)
+                appLogger.info("ZAFFRE-REGISTER: armed \(tier.rawValue, privacy: .public)")
+                return try await $0.register(tier.privilege)
             }
-            let id = pairings.record(tier: tier, deviceKey: key, deviceName: advertisedName(device))
+            let id = registrations.record(tier: tier, deviceKey: key, deviceName: advertisedName(device))
             selectedDevice.select(id: id, name: device.localName)
-            pairResult[tier] = ""
-        } catch let error as VerdigrisError where error.status == .unauthenticated {
-            pairResult[tier] = error.detail.map { "Pairing not confirmed: \($0)" }
-                ?? "Pairing not confirmed. Press \(tier.button) on the device and try again."
+            registerResult[tier] = ""
+        } catch let error as CommandError where error.status == .unauthenticated {
+            registerResult[tier] = error.detail.map { "Registration not confirmed: \($0)" }
+                ?? "Registration not confirmed. Press \(button) on the device and try again."
         } catch {
-            pairResult[tier] = ""
+            registerResult[tier] = ""
             toasts.error(describe(error))
         }
     }
@@ -163,7 +157,7 @@ final class CommandRunner {
         do {
             // The key is checked before it is stored.
             _ = try LinkIdentity(privateKey: credential.appPrivateKey)
-            let id = pairings.record(
+            let id = registrations.record(
                 tier: tier, deviceKey: credential.devicePublicKey, deviceName: credential.deviceName,
                 origin: .provisioned, identity: credential.appPrivateKey)
             selectedDevice.select(id: id, name: BlueConnectConstants.displayName(credential.deviceName))
@@ -179,13 +173,14 @@ final class CommandRunner {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
+        await deviceSession.close()
         do {
             let device = try await selectedDevice.find()
             let enrollmentIdentity = try LinkIdentity(privateKey: card.enrollmentPrivateKey)
             let security = LinkSecurity(identity: enrollmentIdentity, pinnedPeerKey: card.devicePublicKey)
-            let lowPublicKey = pairings.publicKey(.low)
+            let lowPublicKey = registrations.publicKey(.low)
             try await session(security: security) { try await $0.enroll(clientPublicKey: lowPublicKey) }
-            let id = pairings.record(
+            let id = registrations.record(
                 tier: .low, deviceKey: card.devicePublicKey, deviceName: card.deviceName ?? advertisedName(device),
                 origin: .enrolled)
             selectedDevice.select(id: id, name: device.localName)
@@ -195,26 +190,53 @@ final class CommandRunner {
         }
     }
 
-    /// Sends `Unpair` on the pinned session, then deletes the local pairing
+    /// Sends `Unregister` on the pinned session, then deletes the local registration
     /// even if the call failed. The board can be cleared by its button or over
-    /// USB, and a pairing the device no longer holds would block the next
-    /// session.
-    func unpair(tier: Tier) async {
+    /// USB, and a registration the device no longer holds would block the next
+    /// session. Unregister is complete when the app's record is cleared, because
+    /// the app then holds no key for the tier. A failed call shows a warning
+    /// toast, which reports only that the device's slot was not cleared.
+    func unregister(tier: Tier) async {
         guard !isBusy else { return }
-        guard let id = selectedDevice.id, pairings.pairing(id, tier) != nil else {
-            toasts.error("Not paired.")
+        guard let id = selectedDevice.id, registrations.registration(id, tier) != nil else {
+            toasts.error("Not registered.")
             return
         }
         isBusy = true
         defer { isBusy = false }
+        await deviceSession.close()
         do {
-            try await session(security: pairings.security(for: id, tier: tier)) { try await $0.unpair() }
+            try await session(security: registrations.security(for: id, tier: tier)) { try await $0.unregister() }
         } catch is CancellationError {
             return
         } catch {
-            appLogger.warning("Device-side unpair (\(tier.logName, privacy: .public)) failed; clearing the local pairing anyway: \(describe(error), privacy: .public)")
+            appLogger.warning("Device-side unregister (\(tier.logName, privacy: .public)) failed; clearing the local registration anyway: \(describe(error), privacy: .public)")
+            toasts.warning("Unregistered. Device not reached.")
         }
-        pairings.clear(deviceId: id, tier: tier)
-        pairResult[tier] = ""
+        registrations.clear(deviceId: id, tier: tier)
+        registerResult[tier] = ""
+    }
+}
+
+extension CommandRunner {
+    /// The tier Connect uses: high when the app is registered in it, and low
+    /// otherwise.
+    private var connectTier: Tier? {
+        let registered = selectedDevice.registered
+        return registered?.high != nil ? .high : registered?.low != nil ? .low : nil
+    }
+
+    /// Opens the session that commands then use. A failure becomes an error
+    /// toast.
+    func connect() async {
+        guard let tier = connectTier else {
+            toasts.error("Not registered.")
+            return
+        }
+        await exclusive { try await deviceSession.open(tier: tier) }
+    }
+
+    func disconnect() async {
+        await exclusive { await deviceSession.close() }
     }
 }

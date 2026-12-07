@@ -5,18 +5,18 @@
 # SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
 #
 #
-# Forked from NCS peripheral_uart; adds CONFIG_VERDIGRIS.
+# Forked from NCS peripheral_uart; adds CONFIG_BLUECONNECT.
 #
 
 source "Kconfig.zephyr"
 
-menu "Verdigris firmware"
+menu "BlueConnect firmware"
 
 config BT_NUS
-	default y if !VERDIGRIS
+	default y if !BLUECONNECT
 
-config VERDIGRIS
-	bool "Verdigris binary command/response protocol over NUS"
+config BLUECONNECT
+	bool "BlueConnect binary command/response protocol over NUS"
 	default y
 	select NANOPB
 	help
@@ -24,6 +24,17 @@ config VERDIGRIS
 	  as length-prefixed protobuf Requests and answered with Responses on
 	  the TX characteristic. When disabled, the firmware behaves exactly
 	  like the stock peripheral_uart sample (BLE<->UART bridge).
+
+config BLUECONNECT_MODEL
+	int "Model code in the advertisement"
+	range 0 7
+	default 0
+	help
+	  Sent in bits 7 to 5 of the status byte of the advertised
+	  manufacturer data. A client shows the kit's name from it. 0 states no model, 1 is the
+	  nRF52840 DK, 2 the nRF54L15 DK, and 3 the nRF7002 DK. Each file
+	  under boards/ sets the code of its kit. Every unit of a model
+	  sends the same code.
 
 config BT_NUS_THREAD_STACK_SIZE
 	int "Thread stack size"
@@ -39,12 +50,12 @@ config BT_NUS_UART_BUFFER_SIZE
 
 config BT_NUS_SECURITY_ENABLED
 	bool "Security"
-	default n if VERDIGRIS
+	default n if BLUECONNECT
 	default y
 	select BT_SMP
 	help
 	  Enable Bluetooth LE security (SMP) for the UART service. Off
-	  under Verdigris: link security is Noise XX on the Verdigris
+	  under BlueConnect: link security is Noise XX on the BlueConnect
 	  characteristics, which do not require ATT encryption. Leaving
 	  the leftover NUS pairing UI enabled stole the same DK buttons
 	  and could occupy the single BLE bond slot.

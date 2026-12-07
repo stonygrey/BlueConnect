@@ -14,8 +14,8 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * What a scanner needs to recognize one paired device: the token key for one
- * privilege slot, and the id to list the device under. A client paired in both
+ * What a scanner needs to recognize one registered device: the token key for one
+ * privilege slot, and the id to list the device under. A client registered in both
  * slots gives the scanner two keys with the same id.
  */
 class IdentityKey(
@@ -42,7 +42,7 @@ class IdentityKey(
 }
 
 /**
- * Recognizes a paired device from its advertisement. The device's address
+ * Recognizes a registered device from its advertisement. The device's address
  * changes and no bond exists to resolve it. The manufacturer data carries one
  * token per privilege slot: a nonce and a truncated HMAC of it, redrawn with
  * every address.
@@ -62,7 +62,7 @@ object AdvertisingIdentity {
     private val X509_PREFIX = hex("302a300506032b656e032100")
 
     /**
-     * Derives the token key for one pairing. Returns null when the peer key
+     * Derives the token key for one registration. Returns null when the peer key
      * is not a usable X25519 public key (e.g. a low-order point), which the
      * device refuses in the same way.
      */

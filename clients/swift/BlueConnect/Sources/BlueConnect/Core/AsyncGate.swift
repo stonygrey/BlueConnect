@@ -19,6 +19,15 @@ public actor AsyncGate {
         await withCheckedContinuation { waiters.append($0) }
     }
 
+    /// Takes the gate when it is free, and returns whether it did.
+    public func tryAcquire() -> Bool {
+        if locked {
+            return false
+        }
+        locked = true
+        return true
+    }
+
     public func release() {
         if waiters.isEmpty {
             locked = false

@@ -3,7 +3,7 @@
  */
 
 /* GATT segmentation: one ATT value is one self-describing segment
- * (documents/ble-framing.md). Independent of Noise and of Verdigris commands.
+ * (documents/ble-framing.md). Independent of Noise and of the commands.
  */
 #ifndef SEGMENT_H_
 #define SEGMENT_H_
@@ -15,7 +15,7 @@
 #include <zephyr/bluetooth/conn.h>
 
 /* The largest message either side reassembles. Nothing on the wire carries it,
- * so it must equal the host's VerdigrisPeripheral.MaxFrame.
+ * so it must equal the host's SecurePeripheral.MaxFrame.
  */
 #define SEG_MAX_MESSAGE 2304
 #define SEG_ATT_MAX 256

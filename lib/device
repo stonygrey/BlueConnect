@@ -5,7 +5,7 @@
 # possession proof). Also hosts the link-security loopback self-tests and
 # the provisioning flows.
 #
-# Usage: lib/device info|clear|confirm|pairmode|wipe|shell|self-test|noise-provision <low|high|enroll>|noise-ca-gen|noise-ca-root|noise-ca-sign [--port ...]
+# Usage: lib/device info|clear|confirm|registermode|wipe|shell|self-test|noise-provision <low|high|enroll>|noise-ca-gen|noise-ca-root|noise-ca-sign [--port ...]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

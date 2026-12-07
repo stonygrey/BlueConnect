@@ -26,7 +26,7 @@ void main() {
   final bobPrivate = bytes('5DAB087E624A8A4B79E17F8B83800EE66F3BB1292618B6FD1C2F8B27FF88E0EB');
   final bobPublic = bytes('DE9EDB7D7B7DC1B4D35B61C2ECE435373F8343C85B78674DADFC7E146F882B4F');
 
-  test('the client and the device derive the same key from opposite halves of the pairing', () async {
+  test('the client and the device derive the same key from opposite halves of the registration', () async {
     final clientKey = await AdvertisingIdentity.deriveKey(alicePrivate, bobPublic);
     final deviceKey = await AdvertisingIdentity.deriveKey(bobPrivate, alicePublic);
     expect(clientKey, isNotNull);
@@ -52,7 +52,7 @@ void main() {
     expect(IdentityKey('', 1, key).matches(tokens), isFalse);
   });
 
-  test('a token from another pairing does not match', () {
+  test('a token from another registration does not match', () {
     final tokens = Uint8List.fromList([...Uint8List(tokenLength), ...AdvertisingIdentity.createToken(random(32), nonce)]);
     expect(IdentityKey('', 1, random(32)).matches(tokens), isFalse);
   });
@@ -63,7 +63,7 @@ void main() {
 
   test('a version 1 payload parses into the status and both tokens', () {
     final payload = Uint8List.fromList(List.generate(2 + 2 * tokenLength, (i) => i));
-    payload[0] = BlueConnectConstants.highPrivilegePairedFlag;
+    payload[0] = BlueConnectConstants.highPrivilegeRegisteredFlag;
     payload[1] = BlueConnectConstants.advertisementFormatVersion;
     final state = AdvertisedState.parse(payload)!;
     expect(state.isSecured, isTrue);
@@ -76,6 +76,30 @@ void main() {
     expect(state.isSecured, isFalse);
     expect(state.identityTokens, isEmpty);
     expect(AdvertisedState.parse(const []), isNull);
+  });
+
+  // The model code is bits 7 to 5 of the status byte, and the registration state is
+  // bits 0 and 1. Each is read without regard to the other.
+  test('the model code parses with each slot state', () {
+    const cases = [
+      (0x00, 0, false), (0x01, 0, true), (0x02, 0, true), (0x03, 0, true),
+      (0x20, 1, false), (0x41, 2, true), (0x62, 3, true), (0xE3, 7, true),
+    ];
+    for (final (status, model, secured) in cases) {
+      final state = AdvertisedState.parse([status, BlueConnectConstants.advertisementFormatVersion])!;
+      expect(state.model, model, reason: 'status $status');
+      expect(state.isSecured, secured, reason: 'status $status');
+    }
+  });
+
+  // Bits 4 to 2 of the status byte are reserved.
+  test('the reserved status bits change neither the model code nor the registration state', () {
+    const cases = [(0x1C, 0, false), (0x5D, 2, true), (0x7C, 3, false)];
+    for (final (status, model, secured) in cases) {
+      final state = AdvertisedState.parse([status, BlueConnectConstants.advertisementFormatVersion])!;
+      expect(state.model, model, reason: 'status $status');
+      expect(state.isSecured, secured, reason: 'status $status');
+    }
   });
 
   test('the device id comes from the device public key', () {

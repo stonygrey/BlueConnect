@@ -188,6 +188,7 @@ public class PeripheralConnectRetryTests
             public string LocalName => "fake";
             public bool IsConnectable => true;
             public bool IsSecured => false;
+            public int Model => 0;
             public ReadOnlyMemory<byte> IdentityTokens => default;
 
             public Rssi Rssi => new(-50, -50, -50);

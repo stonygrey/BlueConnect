@@ -56,7 +56,7 @@ class AdvertisementRegistryIdentityTest {
      * packet was filed under.
      */
     private fun AdvertisementRegistry.receive(platformId: String, tokens: ByteArray?): String {
-        val state = tokens?.let { AdvertisedState(true, it) }
+        val state = tokens?.let { AdvertisedState(BlueConnectConstants.HIGH_PRIVILEGE_REGISTERED_FLAG, BlueConnectConstants.ADVERTISEMENT_FORMAT_VERSION, it) }
         val id = identify(platformId, state)
         observe(id, platformId, "fake", true, state, -50)
         return id
@@ -77,6 +77,31 @@ class AdvertisementRegistryIdentityTest {
         assertEquals(deviceId, entry.id)
         assertEquals(secondAddress, entry.platformId)
         assertEquals(listOf(ScanEventType.ADDED, ScanEventType.UPDATED), events.map { it.type })
+    }
+
+    /** A caller that waits at the first address gets the advertisement from the second address, and not one from the first. */
+    @Test
+    fun heardAtAnotherAddressReturnsTheAdvertisementFromTheNewAddress() = runBlocking {
+        val registry = registry(IdentityKey(deviceId, high, highKey))
+        registry.receive(firstAddress, tokens(high = highKey, nonce = 1))
+        val moved = async(Dispatchers.Unconfined, CoroutineStart.UNDISPATCHED) { registry.heardAtAnotherAddress(deviceId, firstAddress) }
+
+        registry.receive(firstAddress, tokens(high = highKey, nonce = 2))
+        registry.receive("AA:AA:AA:AA:AA:03", tokens(high = lowKey, nonce = 3))
+        assertFalse(moved.isCompleted)
+        registry.receive(secondAddress, tokens(high = highKey, nonce = 4))
+
+        assertEquals(secondAddress, moved.await().platformId)
+    }
+
+    /** A device that changed address before the call is reported from the cache. */
+    @Test
+    fun heardAtAnotherAddressReadsTheCacheFirst() = runBlocking {
+        val registry = registry(IdentityKey(deviceId, high, highKey))
+        registry.receive(firstAddress, tokens(high = highKey, nonce = 1))
+        registry.receive(secondAddress, tokens(high = highKey, nonce = 2))
+
+        assertEquals(secondAddress, registry.heardAtAnotherAddress(deviceId, firstAddress).platformId)
     }
 
     /** A device that none of the keys recognizes is listed under the id the platform reported, once for each address. */
@@ -157,7 +182,7 @@ class AdvertisementRegistryIdentityTest {
     }
 
     @Test
-    fun twoPairedDevicesKeepTheirOwnIds() {
+    fun twoRegisteredDevicesKeepTheirOwnIds() {
         val registry = registry(IdentityKey("FIRST", high, highKey), IdentityKey("SECOND", high, lowKey))
 
         val first = registry.receive(firstAddress, tokens(high = highKey, nonce = 1))

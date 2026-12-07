@@ -5,7 +5,7 @@
  * A stand-in for `@stonygrey/torann` with no cryptography. Handshake messages
  * have the real lengths and carry the payload in clear, and the transport
  * appends a 16-byte tag of zeros. The tests exercise the link, framing, and
- * Verdigris layers above it. The real Noise session is exercised against the
+ * layers above it. The real Noise session is exercised against the
  * board.
  */
 export class TorannError extends Error {

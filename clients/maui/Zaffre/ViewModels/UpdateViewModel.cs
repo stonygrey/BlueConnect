@@ -18,7 +18,7 @@ public sealed class UpdateViewModel : ViewModelBase
     private readonly SelectedDevice _selectedDevice;
     private readonly IToasts _toasts;
     private readonly ObservableAsPropertyHelper<FirmwareUpdateState> _state;
-    private readonly ObservableAsPropertyHelper<bool> _isPairedHigh;
+    private readonly ObservableAsPropertyHelper<bool> _isRegisteredHigh;
     private readonly ObservableAsPropertyHelper<bool> _canRun;
 
     public UpdateViewModel(
@@ -38,16 +38,16 @@ public sealed class UpdateViewModel : ViewModelBase
             .DisposeWith(Disposables);
 
         // The device serves the update commands on a high privilege session only.
-        var pairedHigh = noiseCredentialService
-            .CombineLatest(_selectedDevice.WhenAnyValue(x => x.State), (credentials, selected) => credentials.For(selected.Id, PairingRole.High).IsPaired)
+        var registeredHigh = noiseCredentialService
+            .CombineLatest(_selectedDevice.WhenAnyValue(x => x.State), (credentials, selected) => credentials.For(selected.Id, RegistrationRole.High).IsRegistered)
             .DistinctUntilChanged();
 
-        _isPairedHigh = pairedHigh
-            .ToProperty(this, x => x.IsPairedHigh)
+        _isRegisteredHigh = registeredHigh
+            .ToProperty(this, x => x.IsRegisteredHigh)
             .DisposeWith(Disposables);
 
-        _canRun = pairedHigh
-            .CombineLatest(_firmwareUpdateService.Select(s => s.IsRunning), (paired, running) => paired && !running)
+        _canRun = registeredHigh
+            .CombineLatest(_firmwareUpdateService.Select(s => s.IsRunning), (registered, running) => registered && !running)
             .ToProperty(this, x => x.CanRun)
             .DisposeWith(Disposables);
 
@@ -59,7 +59,7 @@ public sealed class UpdateViewModel : ViewModelBase
 
     public FirmwareUpdateState State => _state.Value;
 
-    public bool IsPairedHigh => _isPairedHigh.Value;
+    public bool IsRegisteredHigh => _isRegisteredHigh.Value;
 
     public bool CanRun => _canRun.Value;
 
@@ -106,6 +106,13 @@ public sealed class UpdateViewModel : ViewModelBase
         if (_selectedDevice.State.Id is { } id)
         {
             await _firmwareUpdateService.Update(id, cancellationToken);
+
+            // The update card keeps the failure as its status. It is also
+            // shown as a toast, as every failure of the device is.
+            if (_firmwareUpdateService.State is { Failure: not null, Status: var failed })
+            {
+                _toasts.Error(failed);
+            }
         }
     }
 }

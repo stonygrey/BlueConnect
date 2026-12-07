@@ -1,0 +1,40 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<AdvertisementViewModel>
+@inject NavigationManager Navigation
+
+@* The part of a device list row that the row's AdvertisementToggle expands:
+   what the device's advertisement says, and the buttons that open the
+   Advertisement screens for this device. MudCollapse shows and hides it. *@
+
+<MudCollapse Expanded="@ViewModel!.Expanded.Contains(DeviceId)">
+    @if (ViewModel!.Summaries.TryGetValue(DeviceId, out var summary))
+    {
+        <div id="@($"advertisement-summary-{DeviceId}")">
+            <MudDivider Class="my-3" />
+            <InfoList Rows="@summary.Summary" />
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Class="mt-3">
+                @if (summary.HasRaw)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="@(() => Open("/advertisement/raw"))">
+                        Raw
+                    </MudButton>
+                }
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="@(() => Open("/advertisement"))">
+                    All fields
+                </MudButton>
+            </MudStack>
+        </div>
+    }
+</MudCollapse>
+
+@code {
+    /// <summary>The scanner's id for the row's device.</summary>
+    [Parameter, EditorRequired] public string DeviceId { get; set; } = string.Empty;
+
+    private void Open(string uri)
+    {
+        ViewModel!.Show(DeviceId);
+        Navigation.NavigateTo(uri);
+    }
+}

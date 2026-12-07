@@ -1,0 +1,22 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@* One row of a list that opens a page: a title, an optional description
+   under it, and a chevron. *@
+
+<MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+    <MudStack Spacing="0" Class="flex-grow-1">
+        <MudText Typo="Typo.subtitle1">@Title</MudText>
+        @if (!string.IsNullOrEmpty(Description))
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@Description</MudText>
+        }
+    </MudStack>
+    <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Size="Size.Small" Class="mud-text-secondary" />
+</MudStack>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>A line under the title.</summary>
+    [Parameter] public string? Description { get; set; }
+}

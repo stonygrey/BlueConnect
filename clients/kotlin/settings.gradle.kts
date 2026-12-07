@@ -19,6 +19,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "zaffre-kotlin"
 
-// The protocol library (pure JVM, tested without a device) and the Android app.
+// The protocol library (pure JVM, tested without a device), its Android
+// backend, and the Android app.
 include(":blueconnect")
+include(":blueconnect-android")
 include(":app")

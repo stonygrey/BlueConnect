@@ -15,12 +15,12 @@ void main() {
     final random = Random.secure();
     final app = Uint8List.fromList(List.generate(32, (_) => random.nextInt(256)))..[0] |= 1;
     final device = Uint8List.fromList(List.generate(32, (_) => random.nextInt(256)))..[0] |= 1;
-    final original = NoiseQrPayload(tier: PrivilegeLevel.high, appPrivateKey: app, devicePublicKey: device, deviceName: 'Verdigris 1');
+    final original = NoiseQrPayload(tier: PrivilegeLevel.high, appPrivateKey: app, devicePublicKey: device, deviceName: '${ProductConstants.deviceName} 1');
     final parsed = NoiseQrPayload.parse(original.encode())!;
     expect(parsed.tier, PrivilegeLevel.high);
     expect(parsed.appPrivateKey, app);
     expect(parsed.devicePublicKey, device);
-    expect(parsed.deviceName, 'Verdigris 1');
+    expect(parsed.deviceName, '${ProductConstants.deviceName} 1');
   });
 
   test('credential parse rejects all-zero keys', () {
@@ -29,7 +29,7 @@ void main() {
   });
 
   test('enrollment round trips with and without a name', () {
-    final named = NoiseEnrollmentPayload(enrollmentPrivateKey: key(1), devicePublicKey: key(2), deviceName: 'Verdigris 0001');
+    final named = NoiseEnrollmentPayload(enrollmentPrivateKey: key(1), devicePublicKey: key(2), deviceName: '${ProductConstants.deviceName} 0001');
     final parsed = NoiseEnrollmentPayload.parse(named.encode())!;
     expect(parsed.enrollmentPrivateKey, named.enrollmentPrivateKey);
     expect(parsed.devicePublicKey, named.devicePublicKey);

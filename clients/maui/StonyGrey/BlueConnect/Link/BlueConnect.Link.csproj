@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>StonyGrey.BlueConnect.Link</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Configurations>Debug;Release</Configurations>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Abstractions\BlueConnect.Abstractions.csproj" />
+    <ProjectReference Include="..\Secure\BlueConnect.Secure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.33.1" />
+    <PackageReference Include="Grpc.Tools" Version="2.76.0" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The link commands. The firmware's nanopb generator reads the same file. -->
+    <Protobuf Include="..\..\..\..\..\proto\link.proto" GrpcServices="None" Link="link.proto" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="StonyGrey.Logging" />
+  </ItemGroup>
+
+</Project>

@@ -1,6 +1,7 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+using StonyGrey.BlueConnect.Abstractions;
 using StonyGrey.BlueConnect.Secure;
 
 namespace StonyGrey.BlueConnect.Core.Tests;
@@ -12,7 +13,7 @@ public class NoiseEnrollmentPayloadTests
     [Fact]
     public void RoundTripsWithAndWithoutAName()
     {
-        var named = new NoiseEnrollmentPayload(Key(1), Key(2), "Verdigris 0001");
+        var named = new NoiseEnrollmentPayload(Key(1), Key(2), $"{ProductConstants.DeviceName} 0001");
         Assert.True(NoiseEnrollmentPayload.TryParse(named.Encode(), out var parsed));
         Assert.Equal(named.EnrollmentPrivateKey, parsed!.EnrollmentPrivateKey);
         Assert.Equal(named.DevicePublicKey, parsed.DevicePublicKey);

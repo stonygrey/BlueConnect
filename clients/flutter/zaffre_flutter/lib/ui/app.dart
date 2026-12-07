@@ -6,20 +6,24 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../data/pairing_repository.dart';
 import '../domain/toasts.dart';
 import 'screens.dart';
-import 'view_models.dart';
 
-/// The five tabs: Devices, Noise, High, Low, and Tools. Every tab opens with no
-/// device selected, and its buttons are disabled until one is. Toasts are
-/// snackbars.
+/// The app's pages. The device list is the home page. A tap on a device
+/// pushes its page, which lists five sections: Security, Commands, Firmware,
+/// MCUmgr, and Soak test. Each section is a page pushed on top of that.
+/// Toasts are snackbars.
 class ZaffreApp extends StatelessWidget {
-  const ZaffreApp({super.key});
+  const ZaffreApp({super.key, this.navigator});
+
+  /// The key of the app's navigator, which `main.dart` uses to open the page
+  /// of the device restored at start.
+  final GlobalKey<NavigatorState>? navigator;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Zaffre Flutter',
+        navigatorKey: navigator,
         theme: ThemeData(colorSchemeSeed: const Color(0xFF0014A8), useMaterial3: true),
         darkTheme: ThemeData(colorSchemeSeed: const Color(0xFF0014A8), brightness: Brightness.dark, useMaterial3: true),
         home: const HomeScreen(),
@@ -63,29 +67,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final scan = context.watch<ScanViewModel>();
-    return Scaffold(
-      body: SafeArea(
-        child: switch (scan.tab) {
-          AppTab.devices => const ScanScreen(),
-          AppTab.noise => const NoiseScreen(),
-          AppTab.high => const CommandsScreen(Tier.high, key: ValueKey('commands-high')),
-          AppTab.low => const CommandsScreen(Tier.low, key: ValueKey('commands-low')),
-          AppTab.tools => const ToolsScreen(),
-        },
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: scan.tab.index,
-        onDestinationSelected: (index) => scan.open(AppTab.values[index]),
-        destinations: const [
-          NavigationDestination(key: ValueKey('tab-devices'), icon: Icon(Icons.bluetooth_searching), label: 'Devices'),
-          NavigationDestination(key: ValueKey('tab-noise'), icon: Icon(Icons.lock), label: 'Noise'),
-          NavigationDestination(key: ValueKey('tab-high'), icon: Icon(Icons.arrow_upward), label: 'High'),
-          NavigationDestination(key: ValueKey('tab-low'), icon: Icon(Icons.arrow_downward), label: 'Low'),
-          NavigationDestination(key: ValueKey('tab-tools'), icon: Icon(Icons.build), label: 'Tools'),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Devices')),
+        body: const SafeArea(child: ScanScreen()),
+      );
 }

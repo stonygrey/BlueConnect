@@ -1,13 +1,14 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- net11.0-macos joins this list when the bct CLI arrives -->
-    <TargetFrameworks>net11.0-ios;net11.0-maccatalyst</TargetFrameworks>
+    <!-- net11.0-macos is for a command-line tool on a Mac. The app does not use it. -->
+    <TargetFrameworks>net11.0-ios;net11.0-maccatalyst;net11.0-macos</TargetFrameworks>
     <RootNamespace>StonyGrey.BlueConnect.CoreBluetooth</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Configurations>Debug;Release</Configurations>
     <SupportedOSPlatformVersion>17.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'macos'">14.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
   <ItemGroup>

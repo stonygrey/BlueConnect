@@ -1,0 +1,108 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/mcumgr/{Group}/{Name}"
+@inherits ReactiveComponentBase<ManagementViewModel>
+@inject SelectedDevice SelectedDevice
+
+@* One MCUmgr command: a field for each parameter, the Run button, and what
+   the device returned. *@
+
+<PageBar Title="@($"{Group} {Name}")" Subtitle="@SelectedDevice.State.Name" HasBack="true" BackWhenWide="true" />
+
+@if (ViewModel!.Command is { } command)
+{
+    <MudStack Spacing="3">
+        <MudText Typo="Typo.body2">@command.Description</MudText>
+
+        @foreach (var input in ViewModel!.Inputs)
+        {
+            @if (input.IsFile)
+            {
+                <MudStack Spacing="1">
+                    <MudText Typo="Typo.subtitle2">@input.Label</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@input.Parameter.Description</MudText>
+                    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                        <MudButton id="@($"choose-{input.Parameter.Name}")" Variant="Variant.Outlined"
+                                   OnClick="@(() => ViewModel!.ChooseFile.Execute(input).ToTask())">
+                            Choose file
+                        </MudButton>
+                        <MudText Typo="Typo.body2">@input.FileName</MudText>
+                    </MudStack>
+                </MudStack>
+            }
+            else
+            {
+                <MudTextField T="string" id="@($"input-{input.Parameter.Name}")" Label="@input.Label"
+                              HelperText="@input.Parameter.Description" HelperTextOnFocus="false"
+                              @bind-Value="input.Text" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              AutoCorrect="off" AutoCapitalize="off" SpellCheck="false" />
+            }
+        }
+
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudButton id="run" Variant="Variant.Filled" Color="Color.Primary"
+                       Disabled="@(!ViewModel!.CanRun)" OnClick="@(() => ClickOnce(Run))">
+                Run
+            </MudButton>
+            @if (ViewModel!.IsRunning)
+            {
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+            }
+            @if (ViewModel!.Report?.File is not null)
+            {
+                <MudButton id="save" Variant="Variant.Outlined" OnClick="@(() => ClickOnce(Save))">Save or share the file</MudButton>
+            }
+        </MudStack>
+
+        @if (!ViewModel!.IsRegisteredHigh)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">MCUmgr needs a high privilege registration with the device.</MudText>
+        }
+
+        @if (ViewModel!.Status.Length > 0)
+        {
+            <pre id="status" class="vg-report">@ViewModel!.Status</pre>
+        }
+
+        @if (ViewModel!.Report is { Columns: { } columns, Rows: { } rows })
+        {
+            <MudSimpleTable id="table" Dense="true" Class="vg-report-table">
+                <thead>
+                    <tr>
+                        @foreach (var column in columns)
+                        {
+                            <th>@column</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            @foreach (var cell in row)
+                            {
+                                <td>@cell</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </MudStack>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">There is no MCUmgr command named @Group @Name.</MudText>
+}
+
+@code {
+    [Parameter] public string Group { get; set; } = string.Empty;
+
+    [Parameter] public string Name { get; set; } = string.Empty;
+
+    protected override void OnParametersSet() => ViewModel!.Open(Group, Name);
+
+    private Task Run() => ViewModel!.Run.Execute().ToTask();
+
+    private Task Save() => ViewModel!.Save.Execute().ToTask();
+}

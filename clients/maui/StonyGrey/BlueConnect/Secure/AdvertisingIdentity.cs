@@ -11,7 +11,7 @@ using StonyGrey.BlueConnect.Abstractions;
 namespace StonyGrey.BlueConnect.Secure;
 
 /// <summary>
-/// Recognizes a paired device from its advertisement. The device's address
+/// Recognizes a registered device from its advertisement. The device's address
 /// changes and no bond exists to resolve it. The manufacturer data carries one
 /// token per privilege slot: a nonce and a truncated HMAC of it, redrawn with
 /// every address.
@@ -29,7 +29,7 @@ public static class AdvertisingIdentity
     private static readonly byte[] Info = Encoding.ASCII.GetBytes("BlueConnectAdv/1");
 
     /// <summary>
-    /// Derives the token key for one pairing. Returns null when the peer key
+    /// Derives the token key for one registration. Returns null when the peer key
     /// is a low-order point, which the device refuses in the same way.
     /// </summary>
     public static byte[]? DeriveKey(LinkIdentity identity, ReadOnlySpan<byte> peerPublicKey)
@@ -71,7 +71,7 @@ public static class AdvertisingIdentity
     /// What the scanner needs to recognize the device in one tier
     /// (<see cref="IScanner.IdentityKeys"/>).
     /// </summary>
-    /// <param name="key">The pairing's token key, from <see cref="DeriveKey"/>.</param>
+    /// <param name="key">The registration's token key, from <see cref="DeriveKey"/>.</param>
     public static IdentityKey ScannerKey(ReadOnlySpan<byte> devicePublicKey, Tier tier, byte[] key)
         => new(DeviceId(devicePublicKey), tier == Tier.High ? 1 : 0, key);
 

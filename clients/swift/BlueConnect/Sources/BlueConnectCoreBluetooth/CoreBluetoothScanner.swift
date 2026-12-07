@@ -6,7 +6,7 @@ import CoreBluetooth
 import Foundation
 
 /// The iOS and Mac Catalyst scanner: one `CBCentralManager` on a private queue,
-/// filtered on the Verdigris service UUID. Duplicates are allowed, so that
+/// filtered on the BlueConnect service UUID. Duplicates are allowed, so that
 /// RSSI, the status byte, and the tokens keep updating.
 public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerDelegate, @unchecked Sendable {
     let options: BlueConnectOptions
@@ -60,6 +60,13 @@ public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerD
 
     public func seenSince(_ id: String, _ since: Date, timeout: Duration) async -> Bool {
         await registry.seenSince(id, since, timeout: timeout)
+    }
+
+    /// Waits until the device is discovered as a `CBPeripheral` other than
+    /// the one with the identifier `platformId`. Returns nil when the calling
+    /// task is cancelled first.
+    func heardAtAnotherAddress(_ id: String, platformId: String) async -> Advertisement? {
+        await registry.heardAtAnotherAddress(id, platformId: platformId)
     }
 
     /// The `CBPeripheral` the device was last discovered as. A recognized
@@ -154,25 +161,37 @@ public final class CoreBluetoothScanner: NSObject, BleScanner, CBCentralManagerD
         let platformId = peripheral.identifier.uuidString
         // The name comes from the advertisement only. `peripheral.name` is
         // CoreBluetooth's cached copy of the GAP name, and it would still
-        // show a name after the device had left pairing mode.
+        // show a name after the device had left registration mode.
         let name = BlueConnectConstants.displayName(advertisementData[CBAdvertisementDataLocalNameKey] as? String)
         let isConnectable = (advertisementData[CBAdvertisementDataIsConnectable] as? NSNumber)?.boolValue ?? false
         // The manufacturer data holds the company id, the status byte, and
         // the identity tokens. A packet without it leaves the last values
         // in place.
+        let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         var state: AdvertisedState?
-        if let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data, manufacturerData.count >= 3 {
-            let bytes = [UInt8](manufacturerData)
-            if bytes[0] == UInt8(options.manufacturerCompanyId & 0xFF), bytes[1] == UInt8(options.manufacturerCompanyId >> 8) {
-                state = AdvertisedState.parse(Data(bytes[2...]))
-            }
+        if let manufacturer = manufacturerData.flatMap(ManufacturerData.init), manufacturer.companyId == options.manufacturerCompanyId {
+            state = manufacturer.state
         }
         let id = registry.identify(platformId: platformId, state: state)
         lock.lock()
         nativePeripherals[id] = peripheral
         lock.unlock()
         registry.observe(
-            id: id, platformId: platformId, localName: name, isConnectable: isConnectable, state: state, dbm: RSSI.intValue)
+            id: id, platformId: platformId, localName: name, isConnectable: isConnectable, state: state, dbm: RSSI.intValue,
+            details: Self.details(advertisementData, manufacturerData: manufacturerData))
+    }
+
+    /// The packet details CoreBluetooth gives: the fields it parsed from the
+    /// advertising data and the scan response together. It reports no bytes,
+    /// no address or address type, no PHY, no PDU type, and no TX power of
+    /// the controller, so those details stay nil.
+    private static func details(_ advertisementData: [String: Any], manufacturerData: Data?) -> PacketDetails {
+        let serviceUuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? []).map(\.uuidString)
+        let fields = ParsedAdvertisementFields(
+            manufacturerData: manufacturerData, serviceUuids: serviceUuids,
+            localName: advertisementData[CBAdvertisementDataLocalNameKey] as? String,
+            txPowerLevel: (advertisementData[CBAdvertisementDataTxPowerLevelKey] as? NSNumber)?.intValue)
+        return PacketDetails(parsedFields: fields)
     }
 
     public func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

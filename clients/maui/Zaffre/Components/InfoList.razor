@@ -1,0 +1,22 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@* A two-column list of labels and values. A value can have a second line
+   under it, and an address or an id is set in a monospaced face. *@
+
+<dl class="vg-info">
+    @foreach (var row in Rows)
+    {
+        <dt>@row.Label</dt>
+        <dd>
+            <span class="@(row.IsMono ? "vg-mono" : null)">@row.Value</span>
+            @if (row.Detail is not null)
+            {
+                <span class="vg-info-detail">@row.Detail</span>
+            }
+        </dd>
+    }
+</dl>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<InfoRow> Rows { get; set; } = [];
+}

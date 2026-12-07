@@ -20,7 +20,7 @@ android {
         minSdk = 34
         targetSdk = 37
         versionCode = 1
-        versionName = "2.1.0"
+        versionName = "3.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -36,6 +36,14 @@ android {
     packaging {
         resources.excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
     }
+
+    sourceSets {
+        getByName("main") {
+            // lib/generate writes the protobuf code here from proto/application.proto.
+            java.srcDir("src/generated/java")
+            kotlin.srcDir("src/generated/kotlin")
+        }
+    }
 }
 
 kotlin {
@@ -45,7 +53,7 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":blueconnect"))
+    implementation(project(":blueconnect-android"))
     implementation(libs.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -58,6 +66,7 @@ dependencies {
     // Nordic's MCUmgr client, for the firmware update sequence. Its frames go
     // through NoiseMcuMgrTransport, not its own Bluetooth transport.
     implementation(libs.mcumgr.core)
+    testImplementation(libs.junit)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.runner)

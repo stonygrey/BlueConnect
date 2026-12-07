@@ -10,8 +10,8 @@ import 'package:cryptography/cryptography.dart' as dh;
 import '../abstractions/blueconnect_options.dart';
 import 'link_protocol.dart';
 
-/// What a scanner needs to recognize one paired device: the token key for one
-/// privilege slot, and the id to list the device under. A client paired in both
+/// What a scanner needs to recognize one registered device: the token key for one
+/// privilege slot, and the id to list the device under. A client registered in both
 /// slots gives the scanner two keys with the same id.
 final class IdentityKey {
   const IdentityKey(this.deviceId, this.slot, this.key);
@@ -45,7 +45,7 @@ final class IdentityKey {
   }
 }
 
-/// Recognizes a paired device from its advertisement. The device's address
+/// Recognizes a registered device from its advertisement. The device's address
 /// changes and no bond exists to resolve it. The manufacturer data carries one
 /// token per privilege slot: a nonce and a truncated HMAC of it, redrawn with
 /// every address.
@@ -58,7 +58,7 @@ final class IdentityKey {
 abstract final class AdvertisingIdentity {
   static final _info = ascii.encode('BlueConnectAdv/1');
 
-  /// Derives the token key for one pairing from this client's private key and
+  /// Derives the token key for one registration from this client's private key and
   /// the device's public key. Completes with null when the peer key is not a
   /// usable X25519 public key, such as a low-order point.
   static Future<Uint8List?> deriveKey(Uint8List privateKey, Uint8List peerPublicKey) async {

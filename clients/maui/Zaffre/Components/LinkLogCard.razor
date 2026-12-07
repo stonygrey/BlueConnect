@@ -1,0 +1,52 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<LinkLogViewModel>
+
+@* The link log card of the device page. The log holds the traffic of every
+   device, so the card is the same whichever device is selected. *@
+
+<MudPaper Elevation="1" Class="pa-3 mt-3">
+    <MudStack Spacing="2">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+            <MudText Typo="Typo.subtitle1">Link log</MudText>
+            <MudSwitch T="bool" id="link-log-enabled" Color="Color.Primary"
+                       Label="@(ViewModel!.State.IsEnabled ? "On" : "Off")" LabelPlacement="Placement.Start"
+                       Value="@ViewModel!.State.IsEnabled" ValueChanged="@ViewModel!.SetEnabled" />
+        </MudStack>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+            Keeps the most recent traffic of every device, with requests and responses decrypted.
+        </MudText>
+        <MudText id="link-log-usage" Typo="Typo.body2">@ViewModel!.Usage</MudText>
+
+        @* A row too narrow for the buttons and the list wraps, and the list
+           is then under the buttons with its left edge on theirs. *@
+        <MudStack Row="true" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Spacing="2">
+            <MudStack Row="true" Spacing="2">
+                <MudButton id="link-log-export" Variant="Variant.Outlined" Color="Color.Primary"
+                           Disabled="@(ViewModel!.State.Lines == 0)" OnClick="@(() => ClickOnce(Export))">
+                    Export
+                </MudButton>
+                <MudButton id="link-log-clear" Variant="Variant.Text" Color="Color.Primary"
+                           Disabled="@(ViewModel!.State.Lines == 0)" OnClick="@(() => ClickOnce(Clear))">
+                    Clear
+                </MudButton>
+            </MudStack>
+            <div class="vg-link-log-size">
+                <MudSelect T="int" id="link-log-size" Label="Size" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                           ToStringFunc="@LinkLogViewModel.CapacityText"
+                           Value="@ViewModel!.State.Capacity" ValueChanged="@ViewModel!.SetCapacity">
+                    @foreach (var capacity in ViewModel!.Capacities)
+                    {
+                        <MudSelectItem T="int" Value="@capacity">@LinkLogViewModel.CapacityText(capacity)</MudSelectItem>
+                    }
+                </MudSelect>
+            </div>
+        </MudStack>
+    </MudStack>
+</MudPaper>
+
+@code {
+    private Task Export() => ViewModel!.Export.Execute().ToTask();
+
+    private Task Clear() => ViewModel!.Clear.Execute().ToTask();
+}

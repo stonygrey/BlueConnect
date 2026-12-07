@@ -64,7 +64,7 @@ export class SegmentLink {
         const segment = segments.subarray(length, length + 1 + n);
         segment[0] = SegmentHeader.pack(seq, flags);
         segment.set(message.subarray(offset, offset + n), 1);
-        IoLog.info(IoLog.segment('write', seq, flags, segment));
+        IoLog.io(IoLog.segment('write', seq, flags, segment));
         length += 1 + n;
         offset += n;
         first = false;
@@ -148,10 +148,10 @@ export class SegmentLink {
 
   private logInbound(pdu: Uint8Array): void {
     if (pdu.length === 0) {
-      IoLog.info(IoLog.segment('read', 0, 0, pdu));
+      IoLog.io(IoLog.segment('read', 0, 0, pdu));
       return;
     }
-    IoLog.info(IoLog.segment('read', SegmentHeader.seq(pdu[0]), SegmentHeader.flags(pdu[0]), pdu));
+    IoLog.io(IoLog.segment('read', SegmentHeader.seq(pdu[0]), SegmentHeader.flags(pdu[0]), pdu));
   }
 
   private resetRx(): void {
@@ -171,7 +171,7 @@ export class SegmentLink {
 
   private async sendAbort(seq: number): Promise<void> {
     const abort = Uint8Array.of(SegmentHeader.pack(seq, SegmentHeader.abort));
-    IoLog.info(IoLog.segment('write', seq, SegmentHeader.abort, abort));
+    IoLog.io(IoLog.segment('write', seq, SegmentHeader.abort, abort));
     await this.peripheral.write(abort);
   }
 }

@@ -2,12 +2,14 @@
   <Folder Name="/StonyGrey/BlueConnect/" />
   <Folder Name="/StonyGrey/BlueConnect/Secure/" />
   <Folder Name="/tools/">
+    <Project Path="../../tools/Zaffre.Cli/Zaffre.Cli.csproj" />
     <Project Path="../../tools/Provision/Provision.csproj" />
-    <Project Path="../../tools/Smalt/Smalt.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="../../tests/BlueConnect.Core.Tests/BlueConnect.Core.Tests.csproj" />
+    <Project Path="../../tests/Zaffre.Core.Tests/Zaffre.Core.Tests.csproj" />
   </Folder>
+  <Project Path="Zaffre.Core/Zaffre.Core.csproj" />
   <Project Path="Zaffre/Zaffre.csproj">
     <Deploy Solution="Debug|*" />
   </Project>
@@ -19,6 +21,6 @@
     <Project Path="StonyGrey/BlueConnect/WinRT/BlueConnect.WinRT.csproj" />
     <Project Path="StonyGrey/BlueConnect/Droid/BlueConnect.Droid.csproj" />
     <Project Path="StonyGrey/BlueConnect/Secure/BlueConnect.Secure.csproj" />
-    <Project Path="StonyGrey/BlueConnect/Verdigris/BlueConnect.Verdigris.csproj" />
+    <Project Path="StonyGrey/BlueConnect/Link/BlueConnect.Link.csproj" />
   </Folder>
 </Solution>

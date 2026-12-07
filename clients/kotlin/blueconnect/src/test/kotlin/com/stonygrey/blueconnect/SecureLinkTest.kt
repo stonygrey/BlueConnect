@@ -7,13 +7,13 @@ import com.stonygrey.blueconnect.secure.ClientEndorsement
 import com.stonygrey.blueconnect.secure.LinkIdentity
 import com.stonygrey.blueconnect.secure.LinkSecurity
 import com.stonygrey.blueconnect.secure.SecureLink
-import com.stonygrey.blueconnect.verdigris.VerdigrisPeripheral
+import com.stonygrey.blueconnect.link.SecurePeripheral
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
-import verdigris.Verdigris
+import link.Link
 
 /** The initiator against Torann's responder over the loopback pipe. */
 class SecureLinkTest {
@@ -23,11 +23,11 @@ class SecureLinkTest {
         val device = FakeDevice(dev)
         device.start()
         try {
-            val link = SecureLink(app, VerdigrisPeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null))
+            val link = SecureLink(app, SecurePeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null))
             link.establish()
             assertArrayEquals(device.identity.publicKey, link.remoteStaticKey)
             // One sealed round trip so that the device has consumed message 3.
-            val request = Verdigris.Request.newBuilder().setId(1).setGetSerialNumber(Verdigris.GetSerialNumberRequest.getDefaultInstance()).build()
+            val request = Link.Request.newBuilder().setId(1).setUnregisterClient(Link.UnregisterRequest.getDefaultInstance()).build()
             link.send(request.toByteArray())
             link.receive()
             assertEquals("XX", device.observedPattern)
@@ -41,7 +41,7 @@ class SecureLinkTest {
         byteArrayOf(ClientEndorsement.VERSION) + publicKey + ByteArray(ClientEndorsement.SIGNATURE_LENGTH) { 0xA5.toByte() }
 
     private suspend fun roundTrip(link: SecureLink) {
-        val request = Verdigris.Request.newBuilder().setId(1).setGetSerialNumber(Verdigris.GetSerialNumberRequest.getDefaultInstance()).build()
+        val request = Link.Request.newBuilder().setId(1).setUnregisterClient(Link.UnregisterRequest.getDefaultInstance()).build()
         link.send(request.toByteArray())
         link.receive()
     }
@@ -59,7 +59,7 @@ class SecureLinkTest {
             val identity = LinkIdentity.generate()
             val blob = endorsement(identity.publicKey)
             assertEquals(true, ClientEndorsement.isBlob(blob, identity.publicKey))
-            val link = SecureLink(app, VerdigrisPeripheral.MAX_FRAME, LinkSecurity(identity, null, blob))
+            val link = SecureLink(app, SecurePeripheral.MAX_FRAME, LinkSecurity(identity, null, blob))
             link.establish()
             roundTrip(link)
             assertArrayEquals(blob, device.observedMessage3Payload)
@@ -77,7 +77,7 @@ class SecureLinkTest {
         val device = FakeDevice(dev)
         device.start()
         try {
-            val link = SecureLink(app, VerdigrisPeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null, ByteArray(40)))
+            val link = SecureLink(app, SecurePeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null, ByteArray(40)))
             link.establish()
             roundTrip(link)
             assertArrayEquals(SecureLink.HANDSHAKE_PAYLOAD, device.observedMessage3Payload)
@@ -94,7 +94,7 @@ class SecureLinkTest {
         device.start()
         try {
             val identity = LinkIdentity.generate()
-            val link = SecureLink(app, VerdigrisPeripheral.MAX_FRAME, LinkSecurity(identity, device.identity.publicKey, endorsement(identity.publicKey)))
+            val link = SecureLink(app, SecurePeripheral.MAX_FRAME, LinkSecurity(identity, device.identity.publicKey, endorsement(identity.publicKey)))
             link.establish()
             assertEquals(listOf(96, 48), device.observedHandshakeLengths)
             assertEquals(null, device.observedMessage3Payload)
@@ -116,7 +116,7 @@ class SecureLinkTest {
         val device = FakeDevice(dev)
         device.start()
         try {
-            val link = SecureLink(app, VerdigrisPeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), device.identity.publicKey))
+            val link = SecureLink(app, SecurePeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), device.identity.publicKey))
             link.establish()
             assertArrayEquals(device.identity.publicKey, link.remoteStaticKey)
             assertEquals("IK", device.observedPattern)
@@ -132,13 +132,13 @@ class SecureLinkTest {
         val device = FakeDevice(dev)
         device.start()
         try {
-            val link = SecureLink(app, VerdigrisPeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null))
-            val request = Verdigris.Request.newBuilder().setId(7)
-                .setEcho(Verdigris.EchoRequest.newBuilder().setPayload(com.google.protobuf.ByteString.copyFrom(payload(300)))).build()
+            val link = SecureLink(app, SecurePeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null))
+            val request = Link.Request.newBuilder().setId(7)
+                .setMcumgr(Link.McuMgrRequest.newBuilder().setFrame(com.google.protobuf.ByteString.copyFrom(payload(300)))).build()
             link.send(request.toByteArray())
-            val reply = Verdigris.Response.parseFrom(link.receive())
+            val reply = Link.Response.parseFrom(link.receive())
             assertEquals(7, reply.id)
-            assertArrayEquals(payload(300), reply.echo.payload.toByteArray())
+            assertArrayEquals(payload(300), reply.mcumgr.frame.toByteArray())
         } finally {
             device.stop()
         }
@@ -147,7 +147,7 @@ class SecureLinkTest {
     @Test
     fun sendAfterCloseIsRejected() = runBlocking {
         val (app, _) = LoopbackPipe.pair(20)
-        val link = SecureLink(app, VerdigrisPeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null))
+        val link = SecureLink(app, SecurePeripheral.MAX_FRAME, LinkSecurity(LinkIdentity.generate(), null))
         link.close()
         assertThrows(IllegalStateException::class.java) { runBlocking { link.send(byteArrayOf(1)) } }
         Unit

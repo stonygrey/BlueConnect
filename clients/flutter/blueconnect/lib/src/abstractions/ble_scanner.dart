@@ -14,17 +14,18 @@ final class ScanEvent {
   final Advertisement advertisement;
 }
 
-/// A BLE central that scans for Verdigris devices and creates peripherals for
-/// them. Backends implement it over the shared `AdvertisementRegistry`.
+/// A BLE central that scans for BlueConnect devices and creates peripherals for
+/// them. `BackendScanner` implements it over the native scanner of the
+/// blueconnect_native plugin, whose `AdvertisementRegistry` keeps the cache.
 abstract interface class BleScanner {
   /// Every device seen within the last [BlueConnectConstants.scannerExpiration].
   List<Advertisement> get peripherals;
 
   bool get isScanning;
 
-  /// The token keys of the app's pairings, one per device and tier. A device
+  /// The token keys of the app's registrations, one per device and tier. A device
   /// whose tokens match one is listed under that key's device id at every
-  /// address. Set the list again whenever a pairing changes.
+  /// address. Set the list again whenever a registration changes.
   List<IdentityKey> get identityKeys;
   set identityKeys(List<IdentityKey> value);
 

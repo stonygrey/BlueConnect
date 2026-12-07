@@ -11,49 +11,84 @@ import 'package:flutter/foundation.dart';
 /// frame goes to the device in a `McuMgr` command on a high privilege Noise
 /// session, and the command's reply is the frame MCUmgr answered with.
 ///
-/// The session is opened by [_open] when a frame is first sent, and again
-/// after the device has reset into new firmware. [_open] finds the device in
+/// A frame goes through the session [_held] returns when there is one, which
+/// is the session the user opened on the device's page. Otherwise the session
+/// is opened by [_open] when a frame is first sent, and again after the
+/// device has reset into new firmware. [_open] finds the device in
 /// the scan list, so a device that has changed its address is still reached.
 final class NoiseMcuMgrLink implements McuMgrLink {
-  NoiseMcuMgrLink(this._open);
+  NoiseMcuMgrLink(this._held, this._open);
 
-  final Future<VerdigrisPeripheral> Function() _open;
+  final SecurePeripheral? Function() _held;
+  final Future<SecurePeripheral> Function() _open;
   final _disconnections = StreamController<void>.broadcast();
-  VerdigrisPeripheral? _session;
-  Future<VerdigrisPeripheral>? _opening;
+  SecurePeripheral? _session;
+  Future<SecurePeripheral>? _opening;
   StreamSubscription<ConnectionState>? _watch;
 
+  /// The held session whose disconnection is being watched for.
+  SecurePeripheral? _watched;
+  StreamSubscription<ConnectionState>? _heldWatch;
+
   @override
-  int get maxFrameLength => VerdigrisPeripheral.maxMcuMgrFrame;
+  int get maxFrameLength => SecurePeripheral.maxMcuMgrFrame;
 
   @override
   Stream<void> get disconnections => _disconnections.stream;
 
   @override
   Future<Uint8List> exchange(Uint8List frame) async {
-    final verdigris = await _connected();
+    final held = _held();
+    if (held != null) {
+      _watchHeld(held);
+      return held.mcuMgr(frame);
+    }
+    final secure = await _connected();
     try {
-      return await verdigris.mcuMgr(frame);
-    } on VerdigrisException {
+      return await secure.mcuMgr(frame);
+    } on CommandException {
       rethrow;
     } catch (_) {
       // The link failed. The next frame opens a new session.
-      await _drop(verdigris);
+      await _drop(secure);
       rethrow;
     }
   }
 
   @override
-  Future<void> connect() => _connected();
+  Future<void> connect() async {
+    final held = _held();
+    if (held != null) {
+      _watchHeld(held);
+    } else {
+      await _connected();
+    }
+  }
 
   @override
   Future<void> release() async {
-    final verdigris = _session;
-    if (verdigris != null) await _drop(verdigris);
+    await _heldWatch?.cancel();
+    _heldWatch = null;
+    _watched = null;
+    final secure = _session;
+    if (secure != null) await _drop(secure);
+  }
+
+  /// Reports the disconnection of a held session, which the update sequence
+  /// waits for after it has reset the device. The session is not this link's
+  /// to close.
+  void _watchHeld(SecurePeripheral held) {
+    if (identical(_watched, held)) return;
+    _watched = held;
+    unawaited(_heldWatch?.cancel());
+    _heldWatch = held.peripheral.states.where((s) => s == ConnectionState.disconnected).listen((_) {
+      _watched = null;
+      _disconnections.add(null);
+    });
   }
 
   /// The open session, or a new one.
-  Future<VerdigrisPeripheral> _connected() async {
+  Future<SecurePeripheral> _connected() async {
     final session = _session;
     if (session != null) return session;
     final opening = _opening;
@@ -61,10 +96,10 @@ final class NoiseMcuMgrLink implements McuMgrLink {
     final pending = _open();
     _opening = pending;
     try {
-      final verdigris = await pending;
-      _session = verdigris;
-      _watch = verdigris.peripheral.states.where((s) => s == ConnectionState.disconnected).listen((_) => unawaited(_drop(verdigris)));
-      return verdigris;
+      final secure = await pending;
+      _session = secure;
+      _watch = secure.peripheral.states.where((s) => s == ConnectionState.disconnected).listen((_) => unawaited(_drop(secure)));
+      return secure;
     } finally {
       _opening = null;
     }
@@ -72,12 +107,12 @@ final class NoiseMcuMgrLink implements McuMgrLink {
 
   /// Closes the session and reports the disconnection, which the update
   /// sequence waits for after it has reset the device.
-  Future<void> _drop(VerdigrisPeripheral verdigris) async {
-    if (!identical(_session, verdigris)) return;
+  Future<void> _drop(SecurePeripheral secure) async {
+    if (!identical(_session, secure)) return;
     _session = null;
     await _watch?.cancel();
     _watch = null;
-    await verdigris.close();
+    await secure.close();
     _disconnections.add(null);
   }
 }

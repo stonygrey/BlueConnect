@@ -21,13 +21,13 @@ internal static class NoiseEnrollProvision
 
         var enrollment = LinkIdentity.Generate();
 
-        if (!SerialShell.Run($"vg set en {Convert.ToHexString(enrollment.StaticPublicKey)}", port))
+        if (!SerialShell.Run($"bc set en {Convert.ToHexString(enrollment.StaticPublicKey)}", port))
         {
             Console.Error.WriteLine("No response; is the Noise firmware running?");
             return 1;
         }
 
-        if (!SerialShell.RunCapture("vg cred", port, out var lines))
+        if (!SerialShell.RunCapture("bc cred", port, out var lines))
         {
             Console.Error.WriteLine("The device offered no identity; is the Noise firmware running?");
             return 1;
@@ -36,7 +36,7 @@ internal static class NoiseEnrollProvision
         var devicePub = NoiseProvision.ParseDevicePublicKey(lines);
         if (devicePub is null)
         {
-            Console.Error.WriteLine("The device's `vg cred` output carried no usable public key.");
+            Console.Error.WriteLine("The device's `bc cred` output carried no usable public key.");
             return 1;
         }
 

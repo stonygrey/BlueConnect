@@ -12,7 +12,7 @@ enum class ScanEventType { ADDED, UPDATED, EXPIRED }
 data class ScanEvent(val type: ScanEventType, val advertisement: Advertisement)
 
 /**
- * A BLE central that scans for Verdigris devices and creates peripherals for
+ * A BLE central that scans for BlueConnect devices and creates peripherals for
  * them. Backends implement it over the shared
  * [com.stonygrey.blueconnect.core.AdvertisementRegistry].
  */
@@ -22,9 +22,9 @@ interface BleScanner {
     val isScanning: Boolean
 
     /**
-     * The token keys of the app's pairings, one per device and tier. A device
+     * The token keys of the app's registrations, one per device and tier. A device
      * whose tokens match one is listed under that key's device id at every
-     * address. Set the list again whenever a pairing changes.
+     * address. Set the list again whenever a registration changes.
      */
     var identityKeys: List<IdentityKey>
 

@@ -1,5 +1,5 @@
 name: blueconnect_dfu
-description: "Firmware update for Verdigris devices: Nordic's MCUmgr libraries on Android and iOS, with their frames carried by a Noise session held in Dart."
+description: "Firmware update for BlueConnect devices: Nordic's MCUmgr libraries on Android and iOS, with their frames carried by a Noise session held in Dart."
 version: 2.0.0
 publish_to: none
 

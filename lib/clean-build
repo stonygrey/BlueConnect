@@ -6,8 +6,9 @@
 # folder inside it), then restores the .NET packages. What is deleted:
 #
 #   .NET      every 'bin' and 'obj' folder
-#   firmware  firmware/*/build, firmware/*/build-update, and the proto copies CMake configure_file
-#             drops into each app (firmware/*/src/verdigris.proto{,.options})
+#   firmware  firmware/*/build-<board> and firmware/*/build-update-<board>, and
+#             the proto copies CMake configure_file drops into each app
+#             (firmware/*/src/{link,application}.{proto,options})
 #   Swift     under clients/swift: SwiftPM '.build' and '.swiftpm' folders,
 #             the 'build' folder the xcodebuild commands use as derived data,
 #             and the xcodegen output (ZaffreSwift.xcodeproj and Info.plist)
@@ -108,10 +109,11 @@ done
 
 # Generated files that are not inside a build folder.
 for path in \
-    "$REPO"/firmware/*/build \
-    "$REPO"/firmware/*/build-update \
-    "$REPO"/firmware/*/src/verdigris.proto \
-    "$REPO"/firmware/*/src/verdigris.options \
+    "$REPO"/firmware/*/build-* \
+    "$REPO"/firmware/*/src/link.proto \
+    "$REPO"/firmware/*/src/link.options \
+    "$REPO"/firmware/*/src/application.proto \
+    "$REPO"/firmware/*/src/application.options \
     "$REPO"/clients/swift/ZaffreSwift/Info.plist \
     "$REPO"/clients/flutter/*/.flutter-plugins-dependencies \
     "$REPO"/clients/react-native/zaffre_rn/ios \

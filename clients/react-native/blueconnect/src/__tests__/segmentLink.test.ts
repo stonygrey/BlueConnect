@@ -24,7 +24,7 @@ async function sendAndReceive(send: SegmentLink, recv: SegmentLink, message: Uin
   return receive;
 }
 
-function echo(message: Uint8Array, mtu: number): Promise<Uint8Array> {
+function roundTrip(message: Uint8Array, mtu: number): Promise<Uint8Array> {
   const [a, b] = LoopbackPipe.pair(mtu);
   return sendAndReceive(new SegmentLink(a, cap), new SegmentLink(b, cap), message);
 }
@@ -36,21 +36,21 @@ async function transportFailure(work: Promise<unknown>, fragment: string): Promi
 
 test('round trip at default mtu', async () => {
   for (const length of [0, 1, 19, 20, 38, 323]) {
-    expect(await echo(payload(length), 20)).toEqual(payload(length));
+    expect(await roundTrip(payload(length), 20)).toEqual(payload(length));
   }
 });
 
 test('round trip exactly one segment', async () => {
-  expect(await echo(payload(19), 20)).toEqual(payload(19));
+  expect(await roundTrip(payload(19), 20)).toEqual(payload(19));
 });
 
 test('round trip one byte into a second segment', async () => {
-  expect(await echo(payload(20), 20)).toEqual(payload(20));
+  expect(await roundTrip(payload(20), 20)).toEqual(payload(20));
 });
 
 test('round trip wraps seq modulo 16', async () => {
   // 17 segments at P=20 (cap 19) forces seq to wrap.
-  expect(await echo(payload(17 * 19), 20)).toEqual(payload(17 * 19));
+  expect(await roundTrip(payload(17 * 19), 20)).toEqual(payload(17 * 19));
 });
 
 test('two messages on the same link', async () => {

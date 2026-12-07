@@ -3,8 +3,20 @@
 
 # The nRF54L15 keeps the public half of the signing key in its Key Management
 # Unit, where MCUboot can use it and no code can read it. The nRF52840 has no
-# such unit, so its MCUboot image contains the public key.
+# such unit, so its MCUboot image contains the public key. The nRF5340 build
+# also puts the key in the MCUboot image, so that kit needs no provisioning
+# step.
 config MCUBOOT_SIGNATURE_USING_KMU
 	default y if SOC_SERIES_NRF54L
+
+# The nRF5340 runs the Bluetooth controller on its network core. These two
+# defaults add Nordic's ipc_radio application to the build as that core's
+# image, with HCI over IPC. Neither symbol exists for a chip that has no
+# network core, so the other builds are unchanged.
+config NRF_DEFAULT_IPC_RADIO
+	default y if SOC_NRF5340_CPUAPP
+
+config NETCORE_IPC_RADIO_BT_HCI_IPC
+	default y if SOC_NRF5340_CPUAPP
 
 source "share/sysbuild/Kconfig"

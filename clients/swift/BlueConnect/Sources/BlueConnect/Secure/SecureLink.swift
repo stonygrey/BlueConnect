@@ -28,15 +28,21 @@ public actor SecureLink {
 
     private let segments: SegmentLink
     private let security: LinkSecurity
+    private let logPlaintext: Bool
     private var transport: Transport?
     private var closed = false
 
     /// The peer's proven static key; available once the handshake has completed.
     public private(set) var remoteStaticKey: Data?
 
-    public init(peripheral: any BlePeripheral, maxFrame: Int, security: LinkSecurity) {
+    /// With `logPlaintext` set, `send` logs each message before it is sealed
+    /// and `receive` logs each one after it is opened, as `IoLog.plain`
+    /// lines. A handshake message passes through neither method and has no
+    /// plaintext line.
+    public init(peripheral: any BlePeripheral, maxFrame: Int, security: LinkSecurity, logPlaintext: Bool = false) {
         segments = SegmentLink(peripheral: peripheral, maxMessage: maxFrame)
         self.security = security
+        self.logPlaintext = logPlaintext
     }
 
     public var isEstablished: Bool { transport != nil }
@@ -100,6 +106,9 @@ public actor SecureLink {
 
     public func send(_ message: Data) async throws {
         try await establish()
+        if logPlaintext {
+            IoLog.log(IoLog.plain("write", bytes: message))
+        }
         let sealed = try step { try transport!.writeMessage(payload: message) }
         try await writeTyped(FrameType.encrypted, sealed)
     }
@@ -109,11 +118,16 @@ public actor SecureLink {
         while true {
             let (type, payload) = try await readTyped()
             if type == FrameType.encrypted {
+                let message: Data
                 do {
-                    return try transport!.readMessage(payload)
+                    message = try transport!.readMessage(payload)
                 } catch {
                     throw BlueConnectError.linkSecurity("AEAD authentication failed; the frame was forged, corrupted, or replayed.")
                 }
+                if logPlaintext {
+                    IoLog.log(IoLog.plain("read", bytes: message))
+                }
+                return message
             }
             if type == FrameType.plaintext {
                 throw BlueConnectError.linkSecurity("Plaintext frame on a secure link.")
@@ -138,7 +152,7 @@ public actor SecureLink {
             throw BlueConnectError.linkSecurity("Peer presented an all-zero static key.")
         }
         if let pin = security.pinnedPeerKey, remoteStatic != pin {
-            throw BlueConnectError.linkSecurity("Peer's static key does not match the paired key.")
+            throw BlueConnectError.linkSecurity("Peer's static key does not match the registered key.")
         }
     }
 
@@ -165,14 +179,14 @@ public actor SecureLink {
 
     private func writeTyped(_ type: UInt8, _ payload: Data) async throws {
         let bundled = FrameType.bundle(type, payload)
-        IoLog.logger.info("\(IoLog.message("write", type: type, bytes: bundled), privacy: .public)")
+        IoLog.log(IoLog.message("write", type: type, bytes: bundled))
         try await segments.write(bundled)
     }
 
     private func readTyped() async throws -> (type: UInt8, payload: Data) {
         let bundled = try await segments.read()
         let (type, payload) = try FrameType.split(bundled)
-        IoLog.logger.info("\(IoLog.message("read", type: type, bytes: bundled), privacy: .public)")
+        IoLog.log(IoLog.message("read", type: type, bytes: bundled))
         return (type, payload)
     }
 

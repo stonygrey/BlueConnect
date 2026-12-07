@@ -1,0 +1,19 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/security"
+@inherits ReactiveComponentBase<DeviceViewModel>
+
+<PageBar Title="Security" Subtitle="@ViewModel!.Name" HasBack="true" />
+
+<MudStack Spacing="4">
+    <RegistrationIntro Lead="Noise XX link security; each tier is enabled independently."
+                 RegisterText="Mutual key pinning, confirmed with the board's button."
+                 ProvisionText="Scan the QR created over USB"
+                 Command="lib/device noise-provision"
+                 Note="A provisioned tier cannot be registered again." />
+
+    <MudExpansionPanels MultiExpansion="true">
+        <RegistrationCard TViewModel="HighPrivilegeCommandsViewModel" />
+        <RegistrationCard TViewModel="LowPrivilegeCommandsViewModel" />
+    </MudExpansionPanels>
+</MudStack>

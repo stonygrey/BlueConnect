@@ -1,0 +1,23 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<AdvertisementViewModel>
+
+@* The chevron button at the end of a device list row. It expands and
+   collapses the row's AdvertisementSummary, and does not select the device.
+   It is a button with aria-expanded, and not a details and summary element,
+   because the summary element would have to be the first child of the
+   expanded part and could not sit at the end of the row's first line. *@
+
+<button type="button" class="vg-row-toggle"
+        aria-label="Show advertisement"
+        aria-expanded="@(Expanded ? "true" : "false")"
+        @onclick="() => ViewModel!.ToggleExpanded(DeviceId)">
+    <MudIcon Icon="@(Expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" />
+</button>
+
+@code {
+    /// <summary>The scanner's id for the row's device.</summary>
+    [Parameter, EditorRequired] public string DeviceId { get; set; } = string.Empty;
+
+    private bool Expanded => ViewModel!.Expanded.Contains(DeviceId);
+}

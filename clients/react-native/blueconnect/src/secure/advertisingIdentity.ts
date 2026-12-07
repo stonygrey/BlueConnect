@@ -13,8 +13,8 @@ const keyLength = 32;
 const info = utf8Encode('BlueConnectAdv/1');
 
 /**
- * What a scanner needs to recognize one paired device: the token key for one
- * privilege slot, and the id to list the device under. A client paired in both
+ * What a scanner needs to recognize one registered device: the token key for one
+ * privilege slot, and the id to list the device under. A client registered in both
  * slots gives the scanner two keys with the same id.
  */
 export interface IdentityKey {
@@ -27,7 +27,7 @@ export interface IdentityKey {
 }
 
 /**
- * Recognizes a paired device from its advertisement. The device's address
+ * Recognizes a registered device from its advertisement. The device's address
  * changes and no bond exists to resolve it. The manufacturer data carries one
  * token per privilege slot: a nonce and a truncated HMAC of it, redrawn with
  * every address.
@@ -40,7 +40,7 @@ export interface IdentityKey {
  */
 export const AdvertisingIdentity = {
   /**
-   * Derives the token key for one pairing from this client's private key and
+   * Derives the token key for one registration from this client's private key and
    * the device's public key. Returns null when the peer key is not a usable
    * X25519 public key, such as a low-order point.
    */

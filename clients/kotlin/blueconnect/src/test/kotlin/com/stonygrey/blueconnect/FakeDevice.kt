@@ -9,7 +9,7 @@ import com.stonygrey.blueconnect.secure.FrameType
 import com.stonygrey.blueconnect.secure.LinkIdentity
 import com.stonygrey.blueconnect.secure.LinkProtocol
 import com.stonygrey.blueconnect.secure.SecureLink
-import com.stonygrey.blueconnect.verdigris.VerdigrisPeripheral
+import com.stonygrey.blueconnect.link.SecurePeripheral
 import com.stonygrey.torann.Transport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,10 +17,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import verdigris.Verdigris
+import link.Link
 
 /**
- * A Verdigris responder on the far end of a [LoopbackPipe]. It runs Torann's
+ * A responder on the far end of a [LoopbackPipe]. It runs Torann's
  * responder side of the handshake, XX or IK by the length of message 1, and
  * answers each sealed request through [handler]. It checks the lengths and the
  * empty payload as the firmware does.
@@ -28,7 +28,12 @@ import verdigris.Verdigris
 class FakeDevice(
     private val pipe: LoopbackPipe,
     val identity: LinkIdentity = LinkIdentity.generate(),
-    private val handler: (Verdigris.Request) -> List<Verdigris.Response> = ::echoHandler,
+    /**
+     * Answers one request. The second argument is the request as it was received, which an
+     * application request needs, because `Link.Request` decodes only the id of one. Each element
+     * returned is one encoded response.
+     */
+    private val handler: (Link.Request, ByteArray) -> List<ByteArray> = ::echoHandler,
 ) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val lock = Any()
@@ -53,23 +58,28 @@ class FakeDevice(
     }
 
     companion object {
-        fun echoHandler(request: Verdigris.Request): List<Verdigris.Response> {
-            val response = Verdigris.Response.newBuilder().setId(request.id).setStatus(Verdigris.Status.STATUS_OK)
+        /**
+         * Acknowledges the link commands, returns an MCUmgr frame as it was sent, and answers an
+         * application request with the request's own fields, so that a test reads back what it
+         * sent.
+         */
+        fun echoHandler(request: Link.Request, raw: ByteArray): List<ByteArray> {
+            val response = Link.Response.newBuilder().setId(request.id).setStatus(Link.Status.STATUS_OK)
             when (request.opCase) {
-                Verdigris.Request.OpCase.ECHO -> response.setEcho(Verdigris.EchoResponse.newBuilder().setPayload(request.echo.payload))
-                Verdigris.Request.OpCase.GET_SERIAL_NUMBER -> response.setName(Verdigris.NameResponse.newBuilder().setName("Verdigris 0042"))
-                Verdigris.Request.OpCase.PAIR, Verdigris.Request.OpCase.UNPAIR, Verdigris.Request.OpCase.ENROLL ->
-                    response.setAck(Verdigris.AckResponse.getDefaultInstance())
-                Verdigris.Request.OpCase.GET_LED -> response.setLed(Verdigris.LedResponse.newBuilder().setOn(true))
-                Verdigris.Request.OpCase.SET_LED -> response.setLed(Verdigris.LedResponse.newBuilder().setOn(request.setLed.on))
-                else -> response.setStatus(Verdigris.Status.STATUS_UNKNOWN_OP)
+                Link.Request.OpCase.REGISTER_CLIENT, Link.Request.OpCase.UNREGISTER_CLIENT, Link.Request.OpCase.ENROLL, Link.Request.OpCase.CLOSE ->
+                    response.setAck(Link.AckResponse.getDefaultInstance())
+                Link.Request.OpCase.MCUMGR -> response.setMcumgr(Link.McuMgrResponse.newBuilder().setFrame(request.mcumgr.frame))
+                else -> {
+                    val prefix = Link.Request.newBuilder().setId(request.id).build().toByteArray().size
+                    return listOf(response.build().toByteArray() + raw.copyOfRange(prefix, raw.size))
+                }
             }
-            return listOf(response.build())
+            return listOf(response.build().toByteArray())
         }
     }
 
     private suspend fun serve() {
-        val segments = SegmentLink(pipe, VerdigrisPeripheral.MAX_FRAME)
+        val segments = SegmentLink(pipe, SecurePeripheral.MAX_FRAME)
         LinkProtocol.xx.createKeyPair(identity.privateKey).use { keyPair ->
             while (scope.isActive) {
                 val (type, message1) = FrameType.split(segments.read())
@@ -117,9 +127,9 @@ class FakeDevice(
                         val (sealedType, sealed) = FrameType.split(segments.read())
                         if (sealedType == FrameType.HANDSHAKE) break
                         if (sealedType != FrameType.ENCRYPTED) continue
-                        val request = Verdigris.Request.parseFrom(transport.readMessage(sealed))
-                        for (response in handler(request)) {
-                            segments.write(FrameType.bundle(FrameType.ENCRYPTED, transport.writeMessage(response.toByteArray())))
+                        val plaintext = transport.readMessage(sealed)
+                        for (response in handler(Link.Request.parseFrom(plaintext), plaintext)) {
+                            segments.write(FrameType.bundle(FrameType.ENCRYPTED, transport.writeMessage(response)))
                         }
                     }
                 } finally {

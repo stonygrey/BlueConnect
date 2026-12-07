@@ -30,7 +30,7 @@ class LinkIdentity(val privateKey: ByteArray) {
 }
 
 /**
- * What a session is opened with: this side's identity and, once paired, the
+ * What a session is opened with: this side's identity and, once registered, the
  * device key it must present. [endorsement] is an optional
  * [ClientEndorsement] blob for [identity], which a Noise XX handshake sends
  * in message 3.

@@ -4,8 +4,12 @@
 package com.stonygrey.zaffre
 
 import android.Manifest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,19 +18,24 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.stonygrey.blueconnect.abstractions.ProductConstants
 import com.stonygrey.zaffre.ui.MainActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Drives the app against a Verdigris board over the radio: select the board,
- * pair both tiers, run the High and Low commands, run three loop cycles, and
- * unpair. The serial number write changes the board's address, so the later
+ * Drives the app against a board over the radio: select the board,
+ * register both tiers, run the commands under each tier, list the board's images
+ * through MCUmgr, run three soak cycles, unregister, and read from the board's
+ * advertisement that it holds no registration. The advertising interval write changes the board's address, so the later
  * steps pass only if the scanner kept the board under one id.
  *
  * It needs the board advertising, the Bluetooth permissions granted, and
@@ -57,61 +66,72 @@ class HardwareFlowTest {
     val rule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun pairCommandsLoopAndUnpair() {
+    fun registerCommandsLoopAndUnregister() {
         // Other boards may be in range, so the board under test is the row
-        // marked as paired with this app, or else the row that advertises a
+        // marked as registered with this app, or else the row that advertises a
         // serial number.
-        waitForTag("tab-devices", 60_000)
-        rule.onNodeWithTag("tab-devices").performClick()
-        val pairedRow = hasTestTag("device-row") and hasContentDescription("paired: ", substring = true)
-        if (runCatching { rule.waitUntil(15_000) { nodes(pairedRow).isNotEmpty() } }.isSuccess) {
-            rule.onAllNodes(pairedRow).onFirst().performClick()
-            // Selecting a row opens the Noise tab. The tiers the app holds
-            // from earlier use are unpaired. The board then advertises its
+        waitForTag("page-title", 60_000)
+        openDevices()
+        val registeredRow = hasTestTag("device-row") and hasContentDescription("registered: ", substring = true)
+        if (runCatching { rule.waitUntil(15_000) { nodes(registeredRow).isNotEmpty() } }.isSuccess) {
+            rule.onAllNodes(registeredRow).onFirst().performClick()
+            // Selecting a row opens the device's page. The tiers the app holds
+            // from earlier use are unregistered on its Security page. The board then advertises its
             // serial number from a new address, and the scanner lists it
             // under the platform's id.
+            openSection("section-security")
             for (tier in listOf("high", "low")) {
-                if (nodes(hasTestTag("unpair-$tier")).isNotEmpty()) {
-                    waitEnabled("unpair-$tier")
-                    rule.onNodeWithTag("unpair-$tier").performClick()
-                    waitForText("status-$tier", "Not paired", 45_000)
+                if (nodes(hasTestTag("unregister-$tier")).isNotEmpty()) {
+                    waitEnabled("unregister-$tier")
+                    rule.onNodeWithTag("unregister-$tier").performClick()
+                    waitForText("status-$tier", "Not registered", 45_000)
                 }
             }
-            rule.onNodeWithTag("tab-devices").performClick()
+            openDevices()
         }
-        val namedRow = hasTestTag("device-row") and textMatches(Regex("Verdigris [0-9]+"))
+        val namedRow = hasTestTag("device-row") and textMatches(Regex("^${Regex.escape(ProductConstants.DEVICE_NAME)}: ([^:]+: )?[0-9]+$"))
         rule.waitUntil(60_000) { nodes(namedRow).isNotEmpty() }
+        // The chevron button expands the row's advertisement summary and
+        // leaves the device list open. The row body then selects the device.
+        rule.onAllNodes(hasTestTag("adv-toggle") and hasAnySibling(namedRow)).onFirst().performClick()
+        rule.waitUntil(5_000) { nodes(hasTestTag("adv-summary")).isNotEmpty() }
+        assertTrue(nodes(hasTestTag("back")).isEmpty())
         rule.onAllNodes(namedRow).onFirst().performClick()
 
-        // Pair High, then Low; the confirm comes over USB from the watcher.
+        // Register High, then Low; the confirm comes over USB from the watcher.
+        openSection("section-security")
         for (tier in listOf("high", "low")) {
-            waitEnabled("pair-$tier")
-            rule.onNodeWithTag("pair-$tier").performClick()
+            waitEnabled("register-$tier")
+            rule.onNodeWithTag("register-$tier").performClick()
             waitForText("status-$tier", "Sessions are encrypted", 45_000)
         }
 
-        // High: serial read and write, echo.
-        rule.onNodeWithTag("tab-high").performClick()
-        clickAndExpectToast("serial-read-high", "Advertising as")
-        clickAndExpectToast("serial-write-high", "Now advertising as")
-        // The LED card is switched off in the app, so the LED read and toggle
-        // steps are switched off here.
-        // waitEnabled("led-high")
-        // rule.onNodeWithTag("led-high").performClick()
-        // waitForText("led-label-high", "Tap to switch", 45_000)
-        // val before = textOf("led-label-high")
-        // waitEnabled("led-high")
-        // rule.onNodeWithTag("led-high").performClick()
-        // rule.waitUntil(45_000) { textOf("led-label-high").let { it != before && it.contains("Tap to switch") } }
-        clickAndExpectToast("echo-write-high", "Hello, Verdigris!")
+        // High: the temperature, and the advertising interval read and
+        // written. Write sends the interval that Read returned, so the board
+        // keeps its interval.
+        openSection("section-commands")
+        rule.onNodeWithTag("tier-high").performClick()
+        clickAndExpectToast("temperature-read-high", "Temperature")
+        clickAndExpectToast("interval-read-high", "Advertising interval")
+        clickAndExpectToast("interval-write-high", "Advertising interval is now")
 
-        // Low: echo works, and the device refuses to read the serial number.
-        rule.onNodeWithTag("tab-low").performClick()
-        clickAndExpectToast("echo-write-low", "Hello, Verdigris!")
-        clickAndExpectToast("serial-read-low", "STATUS_PERMISSION_DENIED")
+        // Low: the temperature is read, and the device refuses to read the
+        // advertising interval.
+        rule.onNodeWithTag("tier-low").performClick()
+        clickAndExpectToast("temperature-read-low", "Temperature")
+        clickAndExpectToast("interval-read-low", "STATUS_PERMISSION_DENIED")
 
-        // Loop: three cycles with no failures.
-        rule.onNodeWithTag("tab-tools").performClick()
+        // MCUmgr: the image list comes back as a table, on a high privilege
+        // session.
+        openSection("section-mcumgr")
+        waitForTag("command-image-list", 60_000)
+        rule.onNodeWithTag("command-image-list").performScrollTo().performClick()
+        waitEnabled("run")
+        rule.onNodeWithTag("run").performClick()
+        waitForTag("table", 60_000)
+
+        // Soak test: three cycles with no failures.
+        openSection("section-soak")
         waitEnabled("loop-start")
         rule.onNodeWithTag("loop-start").performClick()
         rule.waitUntil(180_000) { (textOf("loop-tests").toIntOrNull() ?: 0) >= 3 }
@@ -120,14 +140,69 @@ class HardwareFlowTest {
         assertEquals("0", textOf("loop-connection-failures"))
         assertEquals("0", textOf("loop-command-failures"))
 
-        // Unpair both tiers.
-        rule.onNodeWithTag("tab-noise").performClick()
+        // Unregister both tiers. The snackbar host shows one toast at a time, so
+        // a warning queued behind an earlier toast appears up to its 4 s
+        // later, and the check waits 5 s for it.
+        openSection("section-security")
+        val notReached = hasText("Device not reached", substring = true)
         for (tier in listOf("high", "low")) {
-            waitEnabled("unpair-$tier")
-            rule.onNodeWithTag("unpair-$tier").performClick()
-            waitForText("status-$tier", "Not paired", 45_000)
+            waitEnabled("unregister-$tier")
+            rule.onNodeWithTag("unregister-$tier").performClick()
+            waitForText("status-$tier", "Not registered", 45_000)
+            val warned = runCatching { rule.waitUntil(5_000) { nodes(notReached).isNotEmpty() } }.isSuccess
+            val toast = nodes(notReached).firstOrNull()?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+            assertFalse("$tier unregister did not reach the board: ${toast ?: ""}", warned)
         }
+
+        // The app clears its record even when the board is not reached, so
+        // the statuses do not show that the board cleared its slots. The
+        // board's advertisement does: its row's Slots pinned value is None.
+        // The row stays expanded from the start of the test while the board
+        // keeps its id, so the chevron is pressed only when it is collapsed.
+        openDevices()
+        assertTrue(
+            "the board did not advertise its serial number after unregister",
+            runCatching { rule.waitUntil(60_000) { nodes(namedRow).isNotEmpty() } }.isSuccess,
+        )
+        val toggle = hasTestTag("adv-toggle") and hasAnySibling(namedRow)
+        if (nodes(toggle and hasStateDescription("Collapsed")).isNotEmpty()) {
+            rule.onAllNodes(toggle).onFirst().performClick()
+        }
+        assertTrue(
+            "Slots pinned was '${slotsPinned(namedRow) ?: ""}' after unregister",
+            runCatching { rule.waitUntil(30_000) { slotsPinned(namedRow) == "None" } }.isSuccess,
+        )
     }
+
+    /**
+     * The Slots pinned value in the expanded summary of the first row that
+     * matches [row], or null when that row is not expanded. Any number of
+     * rows can be expanded, so a summary belongs to the device row in its
+     * nearest ancestor that has one. A summary's texts are its labels, each
+     * followed by its value.
+     */
+    private fun slotsPinned(row: SemanticsMatcher): String? {
+        val isRow = hasTestTag("device-row")
+        for (summary in nodes(hasTestTag("adv-summary"))) {
+            var ancestor = summary.parent
+            var rows = emptyList<SemanticsNode>()
+            while (ancestor != null && rows.isEmpty()) {
+                rows = descendants(ancestor).filter(isRow::matches)
+                ancestor = ancestor.parent
+            }
+            if (rows.none(row::matches)) continue
+            val texts = descendants(summary).flatMap { node ->
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+            }
+            val label = texts.indexOf("Slots pinned")
+            return if (label < 0) null else texts.getOrNull(label + 1)
+        }
+        return null
+    }
+
+    /** The nodes under [node], each before its own children. */
+    private fun descendants(node: SemanticsNode): List<SemanticsNode> =
+        node.children.flatMap { listOf(it) + descendants(it) }
 
     /** `fetchSemanticsNodes` throws while the first frame is not yet composed; before then nothing is found. */
     private fun nodes(matcher: androidx.compose.ui.test.SemanticsMatcher) =
@@ -138,6 +213,23 @@ class HardwareFlowTest {
         androidx.compose.ui.test.SemanticsMatcher("text matches $pattern") { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.any { pattern.containsMatchIn(it.text) } == true
         }
+
+    /** Closes pages until the device list is shown. */
+    private fun openDevices() {
+        while (nodes(hasTestTag("back")).isNotEmpty()) {
+            rule.onNodeWithTag("back").performClick()
+            rule.waitForIdle()
+        }
+    }
+
+    /** Closes pages until the device's page is shown, then opens the section with [tag]. */
+    private fun openSection(tag: String) {
+        while (nodes(hasTestTag(tag)).isEmpty() && nodes(hasTestTag("back")).isNotEmpty()) {
+            rule.onNodeWithTag("back").performClick()
+            rule.waitForIdle()
+        }
+        rule.onNodeWithTag(tag).performClick()
+    }
 
     private fun waitForTag(tag: String, timeoutMillis: Long) {
         rule.waitUntil(timeoutMillis) { nodes(hasTestTag(tag)).isNotEmpty() }

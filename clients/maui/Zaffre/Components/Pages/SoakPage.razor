@@ -1,0 +1,130 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/soak"
+@using System.Globalization
+@using Zaffre.Soak
+@inherits ReactiveComponentBase<TestViewModel>
+
+<PageBar Title="Soak test" Subtitle="@ViewModel!.DeviceName" HasBack="true" />
+
+<MudStack Spacing="3">
+    <MudPaper Elevation="1" Class="pa-3">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Success"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           Disabled="@(!ViewModel!.CanStart)"
+                           OnClick="@(() => ClickOnce(StartTest))">
+                    Start
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Error"
+                           StartIcon="@Icons.Material.Filled.Stop"
+                           Disabled="@(!ViewModel!.CanStop)"
+                           OnClick="@(() => ClickOnce(StopTest))">
+                    Stop
+                </MudButton>
+            </MudStack>
+
+            <MudText Typo="Typo.caption">
+                Connect, issue command, disconnect, wait random interval, repeat...
+            </MudText>
+        </MudStack>
+    </MudPaper>
+
+    <MudPaper Elevation="1" Class="pa-3">
+        <MudStack Spacing="2">
+            <MudStack Row="true" AlignItems="AlignItems.Start" Justify="Justify.SpaceBetween">
+                <MudStack Spacing="0">
+                    <MudText Typo="Typo.subtitle1">Connect time</MudText>
+                    <MudText id="soak-caption" Typo="Typo.caption" Class="mud-text-secondary">@ViewModel!.Chart.Caption</MudText>
+                </MudStack>
+                <MudMenu id="soak-share" Icon="@Icons.Material.Filled.Share" AriaLabel="Share" Disabled="@(!HasSamples)"
+                         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                    <MudMenuItem id="soak-share-data" OnClick="@(() => ClickOnce(ShareData))">Share data (CSV)</MudMenuItem>
+                    <MudMenuItem id="soak-share-image" OnClick="@(() => ClickOnce(ShareImage))">Share image (SVG)</MudMenuItem>
+                </MudMenu>
+            </MudStack>
+
+            <MudToggleGroup T="SoakView" Value="@ViewModel!.View" ValueChanged="@(view => ViewModel!.View = view)"
+                            Color="Color.Primary" SelectionMode="SelectionMode.SingleSelection">
+                <MudToggleItem id="soak-view-run" Value="SoakView.OverTheRun" Text="Duration" />
+                <MudToggleItem id="soak-view-distribution" Value="SoakView.Distribution" Text="Distribution" />
+            </MudToggleGroup>
+
+            @if (HasSamples)
+            {
+                var chart = ViewModel!.Chart;
+
+                <div id="soak-chart" class="vg-soak-chart">
+                    @((MarkupString)chart.Svg)
+
+                    @* One tap target for each column of the graph, laid over
+                       its plot. The graph reports where its plot is in
+                       percent, so nothing is measured in the page. *@
+                    @if (chart.Columns > 0)
+                    {
+                        <div class="vg-soak-columns" aria-hidden="true"
+                             style="left: @Percent(chart.PlotLeft); top: @Percent(chart.PlotTop); width: @Percent(chart.PlotWidth); height: @Percent(chart.PlotHeight);">
+                            @for (var column = 0; column < chart.Columns; column++)
+                            {
+                                var tapped = column;
+                                <div @onclick="@(() => ViewModel!.Select(tapped))"></div>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @if (chart.Note is not null)
+                {
+                    <MudText id="soak-note" Typo="Typo.caption" Class="mud-text-secondary">@chart.Note</MudText>
+                }
+            }
+            else
+            {
+                <MudText id="soak-empty" Typo="Typo.body2" Class="mud-text-secondary">No cycle has finished.</MudText>
+            }
+        </MudStack>
+    </MudPaper>
+
+    <MudPaper Elevation="1" Class="pa-3">
+        <MudSimpleTable Dense="true" Hover="true">
+            <tbody>
+                <tr><td>Device</td><td>@ViewModel!.DeviceName</td></tr>
+                <tr><td>Tests</td><td>@ViewModel!.State.TestCount</td></tr>
+                <tr><td>Connection failures</td><td>@ViewModel!.State.ConnectionFailures</td></tr>
+                <tr><td>Command failures</td><td>@ViewModel!.State.CommandFailures</td></tr>
+                <tr><td>Min connect time</td><td>@FormatMs(ViewModel!.State.MinConnectTime)</td></tr>
+                <tr><td>Average connect time</td><td>@FormatMs(ViewModel!.State.AverageConnectTime)</td></tr>
+                <tr><td>Max connect time</td><td>@FormatMs(ViewModel!.State.MaxConnectTime)</td></tr>
+                <tr><td>Started</td><td>@Format(ViewModel!.State.StartTime)</td></tr>
+                <tr><td>Elapsed</td><td>@Format(ViewModel!.State.ElapsedTime)</td></tr>
+            </tbody>
+        </MudSimpleTable>
+    </MudPaper>
+</MudStack>
+
+@code {
+    private bool HasSamples => ViewModel!.State.Samples.Count > 0;
+
+    private Task StartTest() => ViewModel!.Start.Execute().ToTask();
+
+    private Task StopTest() => ViewModel!.Stop.Execute().ToTask();
+
+    private Task ShareData() => ViewModel!.ShareData.Execute().ToTask();
+
+    private Task ShareImage() => ViewModel!.ShareImage.Execute().ToTask();
+
+    // A CSS length must have a full stop as its decimal mark, whatever the phone's region.
+    private static string Percent(double value) => value.ToString("0.###", CultureInfo.InvariantCulture) + "%";
+
+    private static string Format(DateTime value)
+        => value == default ? "—" : value.ToString("HH:mm:ss");
+
+    private static string Format(TimeSpan value)
+        => value == default ? "—" : value.ToString(@"hh\:mm\:ss");
+
+    private static string FormatMs(TimeSpan value)
+        => value == default ? "—" : $"{value.TotalMilliseconds:F0} ms";
+}

@@ -16,8 +16,17 @@ import com.stonygrey.torann.Transport
  * a pinned peer key it opens with Noise IK. Otherwise Noise XX runs. After the
  * handshake every message is sealed as a `0x02` frame. The responder is the
  * firmware, and the tests use Torann's responder. One coroutine at a time.
+ *
+ * With [logPlaintext] set, [send] logs each message before it is sealed and
+ * [receive] logs each one after it is opened, as [IoLog.plain] lines. A
+ * handshake message passes through neither method and has no plaintext line.
  */
-class SecureLink(peripheral: BlePeripheral, maxFrame: Int, private val security: LinkSecurity) {
+class SecureLink(
+    peripheral: BlePeripheral,
+    maxFrame: Int,
+    private val security: LinkSecurity,
+    private val logPlaintext: Boolean = false,
+) {
     companion object {
         /** Bound into the handshake transcript. Framing is below this layer. */
         val PROLOGUE: ByteArray = "BlueConnectLink/1".toByteArray(Charsets.US_ASCII)
@@ -93,6 +102,7 @@ class SecureLink(peripheral: BlePeripheral, maxFrame: Int, private val security:
 
     suspend fun send(message: ByteArray) {
         establish()
+        if (logPlaintext) IoLog.io(IoLog.plain("write", message))
         val sealed = step { transport!!.writeMessage(message) }
         writeTyped(FrameType.ENCRYPTED, sealed)
     }
@@ -102,12 +112,15 @@ class SecureLink(peripheral: BlePeripheral, maxFrame: Int, private val security:
         while (true) {
             val (type, payload) = readTyped()
             when (type) {
-                FrameType.ENCRYPTED ->
-                    return try {
+                FrameType.ENCRYPTED -> {
+                    val message = try {
                         transport!!.readMessage(payload)
                     } catch (e: TorannException) {
                         throw LinkSecurityException("AEAD authentication failed; the frame was forged, corrupted, or replayed.", e)
                     }
+                    if (logPlaintext) IoLog.io(IoLog.plain("read", message))
+                    return message
+                }
                 FrameType.PLAINTEXT -> throw LinkSecurityException("Plaintext frame on a secure link.")
                 else -> IoLog.debug("Ignoring frame type $type on an established secure link.")
             }
@@ -129,7 +142,7 @@ class SecureLink(peripheral: BlePeripheral, maxFrame: Int, private val security:
         }
         val pin = security.pinnedPeerKey
         if (pin != null && !remoteStatic.contentEquals(pin)) {
-            throw LinkSecurityException("Peer's static key does not match the paired key.")
+            throw LinkSecurityException("Peer's static key does not match the registered key.")
         }
     }
 
@@ -155,14 +168,14 @@ class SecureLink(peripheral: BlePeripheral, maxFrame: Int, private val security:
 
     private suspend fun writeTyped(type: Int, payload: ByteArray) {
         val bundled = FrameType.bundle(type, payload)
-        IoLog.info(IoLog.message("write", type, bundled))
+        IoLog.io(IoLog.message("write", type, bundled))
         segments.write(bundled)
     }
 
     private suspend fun readTyped(): Pair<Int, ByteArray> {
         val bundled = segments.read()
         val (type, payload) = FrameType.split(bundled)
-        IoLog.info(IoLog.message("read", type, bundled))
+        IoLog.io(IoLog.message("read", type, bundled))
         return type to payload
     }
 

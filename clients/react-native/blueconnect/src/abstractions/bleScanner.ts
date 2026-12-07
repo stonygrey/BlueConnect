@@ -13,7 +13,7 @@ export interface ScanEvent {
 }
 
 /**
- * A BLE central that scans for Verdigris devices and creates peripherals for
+ * A BLE central that scans for BlueConnect devices and creates peripherals for
  * them. Backends implement it over the shared `AdvertisementRegistry`.
  */
 export interface BleScanner {
@@ -21,9 +21,9 @@ export interface BleScanner {
   readonly peripherals: Advertisement[];
   readonly isScanning: boolean;
   /**
-   * The token keys of the app's pairings, one per device and tier. A device
+   * The token keys of the app's registrations, one per device and tier. A device
    * whose tokens match one is listed under that key's device id at every
-   * address. Set the list again whenever a pairing changes.
+   * address. Set the list again whenever a registration changes.
    */
   identityKeys: IdentityKey[];
   /** Starts scanning. Resolves once the radio is on and the scan is running. */

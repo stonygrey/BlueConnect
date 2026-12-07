@@ -4,7 +4,7 @@
 package com.stonygrey.zaffre.domain
 
 import com.stonygrey.blueconnect.abstractions.ConnectionState
-import com.stonygrey.blueconnect.verdigris.VerdigrisPeripheral
+import com.stonygrey.blueconnect.link.SecurePeripheral
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.coroutines.cancellation.CancellationException
@@ -30,17 +30,24 @@ import no.nordicsemi.android.mcumgr.response.McuMgrResponse
  * goes to the device in a `McuMgr` command on a high privilege Noise session,
  * and the command's reply is the frame MCUmgr answered with.
  *
- * The session is opened by [open] when a frame is first sent, and again after
- * the device has reset into new firmware. [open] finds the device in the scan
+ * A frame goes through the session [held] returns when there is one, which is
+ * the session the user opened on the device's page. Otherwise the session is
+ * opened by [open] when a frame is first sent, and again after the device has
+ * reset into new firmware. [open] finds the device in the scan
  * list, so a device that has changed its address is still reached.
  */
 class NoiseMcuMgrTransport(
     private val scope: CoroutineScope,
-    private val open: suspend () -> VerdigrisPeripheral,
+    private val held: () -> SecurePeripheral?,
+    private val open: suspend () -> SecurePeripheral,
 ) : McuMgrTransport {
     private val gate = Mutex()
-    private var session: VerdigrisPeripheral? = null
+    private var session: SecurePeripheral? = null
     private var watcher: Job? = null
+
+    /** The held session whose disconnection is being watched for. */
+    private var watched: SecurePeripheral? = null
+    private var heldWatcher: Job? = null
     private val observers = CopyOnWriteArraySet<McuMgrTransport.ConnectionObserver>()
 
     /** The frame is an SMP header and a CBOR body, as on Nordic's Bluetooth transport. */
@@ -61,21 +68,22 @@ class NoiseMcuMgrTransport(
 
     private suspend fun <T : McuMgrResponse> exchange(payload: ByteArray, timeout: Long, responseType: Class<T>): T {
         // On this exception the library sends shorter upload chunks.
-        if (payload.size > VerdigrisPeripheral.MAX_MCUMGR_FRAME) {
-            throw InsufficientMtuException(payload.size, VerdigrisPeripheral.MAX_MCUMGR_FRAME)
+        if (payload.size > SecurePeripheral.MAX_MCUMGR_FRAME) {
+            throw InsufficientMtuException(payload.size, SecurePeripheral.MAX_MCUMGR_FRAME)
         }
         val reply = gate.withLock {
             try {
                 // The library's timeout covers the command and not the connection,
                 // which after a reset waits for the device to start advertising.
-                val verdigris = connected()
-                withTimeout(timeout) { verdigris.mcuMgr(payload) }
+                val secure = held()?.also(::watch) ?: connected()
+                withTimeout(timeout) { secure.mcuMgr(payload) }
             } catch (e: TimeoutCancellationException) {
                 throw McuMgrTimeoutException(e)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                drop()
+                // A held session is not this transport's to close.
+                if (watched == null) drop()
                 throw McuMgrException(describe(e), e)
             }
         }
@@ -86,17 +94,34 @@ class NoiseMcuMgrTransport(
         }
     }
 
-    /** The open session, or a new one. Call with [gate] held. */
-    private suspend fun connected(): VerdigrisPeripheral {
-        session?.let { return it }
-        val verdigris = open()
-        session = verdigris
-        watcher = scope.launch {
-            verdigris.peripheral.states.first { it == ConnectionState.DISCONNECTED }
-            gate.withLock { if (session === verdigris) drop() }
+    /**
+     * Reports the disconnection of a held session to the library, whose reset
+     * step waits for it. After it, a frame goes through a session this
+     * transport opens.
+     */
+    private fun watch(secure: SecurePeripheral) {
+        if (watched === secure) return
+        watched = secure
+        heldWatcher?.cancel()
+        heldWatcher = scope.launch {
+            secure.peripheral.states.first { it == ConnectionState.DISCONNECTED }
+            watched = null
+            observers.forEach { it.onDisconnected() }
         }
         observers.forEach { it.onConnected() }
-        return verdigris
+    }
+
+    /** The open session, or a new one. Call with [gate] held. */
+    private suspend fun connected(): SecurePeripheral {
+        session?.let { return it }
+        val secure = open()
+        session = secure
+        watcher = scope.launch {
+            secure.peripheral.states.first { it == ConnectionState.DISCONNECTED }
+            gate.withLock { if (session === secure) drop() }
+        }
+        observers.forEach { it.onConnected() }
+        return secure
     }
 
     /**
@@ -105,17 +130,17 @@ class NoiseMcuMgrTransport(
      * with [gate] held.
      */
     private suspend fun drop() {
-        val verdigris = session ?: return
+        val secure = session ?: return
         session = null
         watcher = null
-        verdigris.close()
+        secure.close()
         observers.forEach { it.onDisconnected() }
     }
 
     override fun connect(callback: McuMgrTransport.ConnectionCallback?) {
         scope.launch {
             try {
-                gate.withLock { connected() }
+                gate.withLock { held()?.also(::watch) ?: connected() }
                 callback?.onConnected()
             } catch (e: CancellationException) {
                 throw e
@@ -129,6 +154,9 @@ class NoiseMcuMgrTransport(
     override fun changeMode(name: String, callback: McuMgrTransport.ModeChangeCallback?): Boolean = false
 
     override fun release() {
+        heldWatcher?.cancel()
+        heldWatcher = null
+        watched = null
         scope.launch { gate.withLock { drop() } }
     }
 

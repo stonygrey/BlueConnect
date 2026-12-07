@@ -1,0 +1,48 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/advertisement"
+@inherits ReactiveComponentBase<AdvertisementViewModel>
+
+@* A listed device's advertisement, decoded: how it is received, who
+   the device is, and one card for each field. It follows the device's latest
+   advertisement. *@
+
+<PageBar Title="Advertisement" Subtitle="@ViewModel!.Title" HasBack="true" BackWhenWide="true" />
+
+@if (ViewModel!.Advertisement is null)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">The device is not advertising.</MudText>
+}
+else
+{
+    var content = ViewModel!.Page;
+    @if (content.HasRaw)
+    {
+        <AdvertisementViewSwitch Raw="false" />
+    }
+
+    <MudStack Spacing="3">
+        <section>
+            <div class="vg-section-head"><span>Reception</span></div>
+            <MudPaper Elevation="1" Class="pa-3"><InfoList Rows="@content.Reception" /></MudPaper>
+        </section>
+
+        <section>
+            <div class="vg-section-head"><span>Identity</span></div>
+            <MudPaper Elevation="1" Class="pa-3"><InfoList Rows="@content.Identity" /></MudPaper>
+        </section>
+
+        @foreach (var section in content.Sections)
+        {
+            <section>
+                <div class="vg-section-head"><span>@section.Title</span><span class="vg-section-size">@section.Size</span></div>
+                <MudStack Spacing="2">
+                    @foreach (var card in section.Cards)
+                    {
+                        <FieldCardView Card="@card" />
+                    }
+                </MudStack>
+            </section>
+        }
+    </MudStack>
+}

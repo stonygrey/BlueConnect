@@ -15,5 +15,9 @@ internal sealed record Advertisement(
     Rssi Rssi,
     DateTimeOffset Timestamp) : IAdvertisement
 {
+    public int Model { get; init; }
+
+    public AdvertisementTrack Track { get; init; } = AdvertisementTrack.Empty;
+
     public bool Equals(IAdvertisement? other) => other is not null && Id == other.Id;
 }

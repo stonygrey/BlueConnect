@@ -33,7 +33,7 @@ final class AdvertisementRegistryIdentityTests: XCTestCase {
     /// packet was filed under.
     @discardableResult
     private func receive(_ registry: AdvertisementRegistry, _ platformId: String, _ tokens: Data?) -> String {
-        let state = tokens.map { AdvertisedState(isSecured: true, identityTokens: $0) }
+        let state = tokens.map { AdvertisedState(status: 0x03, formatVersion: 0x01, identityTokens: $0) }
         let id = registry.identify(platformId: platformId, state: state)
         registry.observe(id: id, platformId: platformId, localName: "fake", isConnectable: true, state: state, dbm: -50)
         return id
@@ -143,7 +143,7 @@ final class AdvertisementRegistryIdentityTests: XCTestCase {
         XCTAssertEqual(wrongSlot, "AA:AA:AA:AA:AA:03")
     }
 
-    func testTwoPairedDevicesKeepTheirOwnIds() {
+    func testTwoRegisteredDevicesKeepTheirOwnIds() {
         let registry = registry([
             IdentityKey(deviceId: "FIRST", slot: high, key: highKey),
             IdentityKey(deviceId: "SECOND", slot: high, key: lowKey),
@@ -155,6 +155,50 @@ final class AdvertisementRegistryIdentityTests: XCTestCase {
         XCTAssertEqual(first, "FIRST")
         XCTAssertEqual(second, "SECOND")
         XCTAssertEqual(registry.peripherals.count, 2)
+    }
+
+    /// A caller that waits at the first address gets the advertisement from
+    /// the second address, and not one from the first address or from
+    /// another device.
+    func testHeardAtAnotherAddressReturnsTheAdvertisementFromTheNewAddress() async {
+        let registry = registry([IdentityKey(deviceId: deviceId, slot: high, key: highKey)])
+        receive(registry, firstAddress, tokens(high: highKey, nonce: 1))
+        let id = deviceId
+        let address = firstAddress
+        let waiting = Task { await registry.heardAtAnotherAddress(id, platformId: address) }
+        try? await Task.sleep(for: .milliseconds(100))
+
+        receive(registry, firstAddress, tokens(high: highKey, nonce: 2))
+        receive(registry, "AA:AA:AA:AA:AA:03", tokens(high: lowKey, nonce: 3))
+        receive(registry, secondAddress, tokens(high: highKey, nonce: 4))
+
+        let heard = await waiting.value
+        XCTAssertEqual(heard?.id, deviceId)
+        XCTAssertEqual(heard?.platformId, secondAddress)
+    }
+
+    func testHeardAtAnotherAddressReadsTheCacheFirst() async {
+        let registry = registry([IdentityKey(deviceId: deviceId, slot: high, key: highKey)])
+        receive(registry, firstAddress, tokens(high: highKey, nonce: 1))
+        receive(registry, secondAddress, tokens(high: highKey, nonce: 2))
+
+        let heard = await registry.heardAtAnotherAddress(deviceId, platformId: firstAddress)
+
+        XCTAssertEqual(heard?.platformId, secondAddress)
+    }
+
+    func testHeardAtAnotherAddressReturnsNilWhenTheCallerIsCancelled() async {
+        let registry = registry([IdentityKey(deviceId: deviceId, slot: high, key: highKey)])
+        receive(registry, firstAddress, tokens(high: highKey, nonce: 1))
+        let id = deviceId
+        let address = firstAddress
+        let waiting = Task { await registry.heardAtAnotherAddress(id, platformId: address) }
+        try? await Task.sleep(for: .milliseconds(100))
+
+        waiting.cancel()
+
+        let heard = await waiting.value
+        XCTAssertNil(heard)
     }
 
     /// `seenSince` returns at once for a device heard after `since`, returns

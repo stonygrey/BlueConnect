@@ -10,14 +10,14 @@ using StonyGrey.BlueConnect.Provision;
 // possession proof), and hosts the link-security loopback self-tests.
 return args switch
 {
-    ["info", .. var rest] => Serial("vg info", OptionValue(rest, "--port")),
+    ["info", .. var rest] => Serial("bc info", OptionValue(rest, "--port")),
     ["clear", var tier, .. var rest] when !tier.StartsWith("--") =>
         Clear(tier, OptionValue(rest, "--port")),
-    ["clear", .. var rest] => Serial("vg clear", OptionValue(rest, "--port")),
-    ["confirm", .. var rest] => Serial("vg confirm", OptionValue(rest, "--port")),
-    ["pairmode", "off", .. var rest] => Serial("vg pairmode off", OptionValue(rest, "--port")),
-    ["pairmode", .. var rest] => Serial("vg pairmode", OptionValue(rest, "--port")),
-    ["wipe", .. var rest] => Serial("vg wipe", OptionValue(rest, "--port")),
+    ["clear", .. var rest] => Serial("bc clear", OptionValue(rest, "--port")),
+    ["confirm", .. var rest] => Serial("bc confirm", OptionValue(rest, "--port")),
+    ["registermode", "off", .. var rest] => Serial("bc registermode off", OptionValue(rest, "--port")),
+    ["registermode", .. var rest] => Serial("bc registermode", OptionValue(rest, "--port")),
+    ["wipe", .. var rest] => Serial("bc wipe", OptionValue(rest, "--port")),
     ["console", .. var rest] => Console_(OptionValue(rest, "--port"), OptionValue(rest, "--seconds")),
     ["shell", var cmd, .. var rest] => Serial(cmd, OptionValue(rest, "--port")),
     ["self-test"] => SelfTest.Run(),
@@ -46,16 +46,17 @@ static int Usage()
                     session state.
           clear [low|high|all]
                     Clear credential slot(s) and their locks (default all;
-                    same as holding Button 4 for 5 s).
-          confirm   Confirm an in-progress pairing ceremony (same as the
+                    same as holding the second button for 5 s).
+          confirm   Confirm an in-progress registration ceremony (same as the
                     matching button; USB access is the same possession proof).
-          pairmode [off]
+          registermode [off]
                     Advertise the serial number for 60 s so that the device
-                    can be picked out for pairing (same as a short press
-                    of Button 2 or 3 while no pairing is waiting). A device
+                    can be picked out for registration (same as a short press
+                    of the first or second button while no registration is
+                    waiting). A device
                     with no slot pinned always does.
           wipe      Factory wipe: slots, locks, and the device identity/key
-                    (same as holding Buttons 2+3 for 5 s). Invalidates every
+                    (same as holding the first and second buttons for 5 s). Invalidates every
                     printed QR; pinned phones fail the pin check on their
                     next session.
           console   Echo the device's serial console for a while.
@@ -113,7 +114,7 @@ static int Clear(string tier, string? port)
         return 2;
     }
 
-    return Serial($"vg clear {shellArg}", port);
+    return Serial($"bc clear {shellArg}", port);
 }
 
 static int Quiet()

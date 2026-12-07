@@ -133,13 +133,13 @@ internal static class SerialShell
     /// device offered no output (firmware not running / wrong image).
     /// </summary>
     /// <summary>
-    /// The board's advertised name from `vg info`'s "name:" line, so
+    /// The board's advertised name from `bc info`'s "name:" line, so
     /// provisioning can default the QR's device name to it. Null when the
     /// firmware predates the line or the shell is quiet.
     /// </summary>
     public static string? ReadDeviceName(string? port)
     {
-        if (!RunCapture("vg info", port, out var lines))
+        if (!RunCapture("bc info", port, out var lines))
         {
             return null;
         }

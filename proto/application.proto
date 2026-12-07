@@ -1,0 +1,48 @@
+// Copyright © 2026 Stony Grey LLC.
+// SPDX-License-Identifier: MIT
+// The application commands: the commands of the product that the firmware and
+// the apps are built for. A product replaces this file with its own, and the
+// BlueConnect libraries carry its messages without decoding them.
+//
+// Request and Response here and in link.proto describe the same two messages
+// on the wire. link.proto uses field numbers 1 to 3 and 100 to 199, which are
+// reserved here, so that protoc rejects a command that takes one of them. The
+// library adds the request id to an encoded Request, and the device adds the
+// id, status, and detail to an encoded Response.
+syntax = "proto3";
+
+package application;
+
+option csharp_namespace = "Zaffre.Protocol";
+
+// Reads the temperature of the chip's sensor, in degrees Celsius. Either
+// privilege tier may run it. A board with no sensor answers
+// STATUS_UNKNOWN_OP.
+message GetTemperatureRequest {}
+message TemperatureResponse { double celsius = 1; }
+
+// The time between two of the device's advertisements, in milliseconds. Both
+// commands need the high tier. The device stores the interval and uses it the
+// next time it advertises, which is after the client disconnects. It refuses
+// a value under 20 or over 2000 with STATUS_OUT_OF_RANGE. A new device
+// advertises every 100 ms.
+message GetAdvertisingIntervalRequest {}
+message SetAdvertisingIntervalRequest { uint32 interval_ms = 1; }
+message AdvertisingIntervalResponse { uint32 interval_ms = 1; }
+
+message Request {
+  reserved 1 to 3, 100 to 199;
+  oneof op {
+    GetTemperatureRequest get_temperature = 4;
+    GetAdvertisingIntervalRequest get_advertising_interval = 5;
+    SetAdvertisingIntervalRequest set_advertising_interval = 6;
+  }
+}
+
+message Response {
+  reserved 1 to 3, 100 to 199;
+  oneof result {
+    TemperatureResponse temperature = 4;
+    AdvertisingIntervalResponse advertising_interval = 5;
+  }
+}

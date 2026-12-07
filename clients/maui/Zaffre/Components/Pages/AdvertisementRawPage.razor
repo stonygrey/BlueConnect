@@ -1,0 +1,68 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/advertisement/raw"
+@inherits ReactiveComponentBase<AdvertisementViewModel>
+
+@* A listed device's advertised bytes, eight to a row, coloured by the
+   field each byte is part of. A platform that reports no bytes has no link
+   to this screen. *@
+
+<PageBar Title="Advertisement" Subtitle="@ViewModel!.Title" HasBack="true" BackWhenWide="true" />
+
+@if (!ViewModel!.Page.HasRaw)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No advertised bytes have been received from the device.</MudText>
+}
+else
+{
+    <AdvertisementViewSwitch Raw="true" />
+
+    <MudStack Spacing="3">
+        @foreach (var section in ViewModel!.Page.RawSections)
+        {
+            <section>
+                <div class="vg-section-head"><span>@section.Title</span><span class="vg-section-size">@section.Size</span></div>
+                <MudPaper Elevation="1" Class="pa-3">
+                    <div class="vg-bytes">
+                        @foreach (var row in section.Rows)
+                        {
+                            <span class="vg-mono vg-byte-offset">@row.Offset</span>
+                            @foreach (var cell in row.Cells)
+                            {
+                                <span class="vg-mono vg-byte @RoleClass(cell.Role)">@cell.Hex</span>
+                            }
+                        }
+                    </div>
+                    <div class="vg-legend">
+                        @foreach (var entry in section.Legend)
+                        {
+                            <span class="vg-swatch @RoleClass(entry.Role)"></span>
+                            <span class="vg-mono">@entry.Offsets</span>
+                            <span>@entry.Label</span>
+                        }
+                    </div>
+                </MudPaper>
+            </section>
+        }
+
+        <MudStack Row="true" Spacing="2">
+            <MudButton id="advertisement-copy" Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="@(() => ClickOnce(CopyHex))">
+                Copy as hex
+            </MudButton>
+            <MudButton id="advertisement-share" Variant="Variant.Outlined" Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Share" OnClick="@(() => ClickOnce(Share))">
+                Share
+            </MudButton>
+        </MudStack>
+    </MudStack>
+}
+
+@code {
+    private Task CopyHex() => ViewModel!.CopyHex.Execute().ToTask();
+
+    private Task Share() => ViewModel!.Share.Execute().ToTask();
+
+    // The style sheet gives each role its colour.
+    private static string RoleClass(ByteRole role) => "vg-role-" + role.ToString().ToLowerInvariant();
+}

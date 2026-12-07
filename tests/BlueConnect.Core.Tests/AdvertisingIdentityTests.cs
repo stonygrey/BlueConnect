@@ -10,7 +10,7 @@ public class AdvertisingIdentityTests
 {
     private static readonly byte[] Nonce = [0x10, 0x20, 0x30, 0x40];
 
-    /// <summary>Verifies that the client and the device derive the same key from opposite halves of the pairing.</summary>
+    /// <summary>Verifies that the client and the device derive the same key from opposite halves of the registration.</summary>
     [Fact]
     public void DeriveKey_FromEitherSide_IsTheSameKey()
     {
@@ -67,9 +67,9 @@ public class AdvertisingIdentityTests
         Assert.False(high);
     }
 
-    /// <summary>Verifies that another pairing's key does not recognize the token.</summary>
+    /// <summary>Verifies that another registration's key does not recognize the token.</summary>
     [Fact]
-    public void Matches_TokenFromAnotherPairing_DoesNotMatch()
+    public void Matches_TokenFromAnotherRegistration_DoesNotMatch()
     {
         // Arrange
         var device = LinkIdentity.Generate();
@@ -105,7 +105,7 @@ public class AdvertisingIdentityTests
     {
         // Arrange
         var payload = new byte[2 + 2 * BlueConnectConstants.IdentityTokenLength];
-        payload[0] = BlueConnectConstants.HighPrivilegePairedFlag;
+        payload[0] = BlueConnectConstants.HighPrivilegeRegisteredFlag;
         payload[1] = BlueConnectConstants.AdvertisementFormatVersion;
         for (var i = 2; i < payload.Length; i++)
         {
@@ -135,5 +135,51 @@ public class AdvertisingIdentityTests
         Assert.NotNull(state);
         Assert.False(state.Value.IsSecured);
         Assert.True(state.Value.IdentityTokens.IsEmpty);
+    }
+
+    /// <summary>
+    /// Verifies that the model code is read from bits 7 to 5 of the status byte
+    /// and the registration state from bits 0 and 1, each without regard to the other.
+    /// </summary>
+    [Theory]
+    [InlineData(0x00, 0, false)]
+    [InlineData(0x01, 0, true)]
+    [InlineData(0x02, 0, true)]
+    [InlineData(0x03, 0, true)]
+    [InlineData(0x20, 1, false)]
+    [InlineData(0x41, 2, true)]
+    [InlineData(0x62, 3, true)]
+    [InlineData(0xE3, 7, true)]
+    public void Parse_ModelBits_YieldModelAndRegistrationState(byte status, int model, bool secured)
+    {
+        // Arrange
+        byte[] payload = [status, BlueConnectConstants.AdvertisementFormatVersion];
+
+        // Act
+        var state = AdvertisedState.Parse(payload);
+
+        // Assert
+        Assert.NotNull(state);
+        Assert.Equal(model, state.Value.Model);
+        Assert.Equal(secured, state.Value.IsSecured);
+    }
+
+    /// <summary>Verifies that the reserved bits 4 to 2 change neither the model code nor the registration state.</summary>
+    [Theory]
+    [InlineData(0x1C, 0, false)]
+    [InlineData(0x5D, 2, true)]
+    [InlineData(0x7C, 3, false)]
+    public void Parse_ReservedBitsSet_AreIgnored(byte status, int model, bool secured)
+    {
+        // Arrange
+        byte[] payload = [status, BlueConnectConstants.AdvertisementFormatVersion];
+
+        // Act
+        var state = AdvertisedState.Parse(payload);
+
+        // Assert
+        Assert.NotNull(state);
+        Assert.Equal(model, state.Value.Model);
+        Assert.Equal(secured, state.Value.IsSecured);
     }
 }

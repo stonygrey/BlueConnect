@@ -20,7 +20,7 @@ void main() {
     return receive;
   }
 
-  Future<Uint8List> echo(Uint8List message, int mtu) {
+  Future<Uint8List> roundTrip(Uint8List message, int mtu) {
     final (a, b) = LoopbackPipe.pair(mtu: mtu);
     return sendAndReceive(SegmentLink(a, cap), SegmentLink(b, cap), message);
   }
@@ -29,17 +29,17 @@ void main() {
 
   test('round trip at default mtu', () async {
     for (final length in [0, 1, 19, 20, 38, 323]) {
-      expect(await echo(payload(length), 20), payload(length), reason: 'length $length');
+      expect(await roundTrip(payload(length), 20), payload(length), reason: 'length $length');
     }
   });
 
-  test('round trip exactly one segment', () async => expect(await echo(payload(19), 20), payload(19)));
+  test('round trip exactly one segment', () async => expect(await roundTrip(payload(19), 20), payload(19)));
 
-  test('round trip one byte into a second segment', () async => expect(await echo(payload(20), 20), payload(20)));
+  test('round trip one byte into a second segment', () async => expect(await roundTrip(payload(20), 20), payload(20)));
 
   test('round trip wraps seq modulo 16', () async {
     // 17 segments at P=20 (cap 19) forces seq to wrap.
-    expect(await echo(payload(17 * 19), 20), payload(17 * 19));
+    expect(await roundTrip(payload(17 * 19), 20), payload(17 * 19));
   });
 
   test('two messages on the same link', () async {

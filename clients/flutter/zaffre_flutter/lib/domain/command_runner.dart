@@ -4,57 +4,66 @@
 import 'package:blueconnect/blueconnect.dart';
 import 'package:flutter/foundation.dart';
 
-import '../data/pairing_repository.dart';
+import '../data/registration_repository.dart';
 import '../data/selected_device.dart';
+import 'device_models.dart';
+import 'device_session.dart';
 import 'toasts.dart';
 
-/// Runs one Verdigris command at a time against the selected device: each
-/// command looks the device up in the scan list, opens its own connection,
-/// runs, disconnects, and releases the peripheral.
+/// Runs one command at a time against the selected device. A command uses the
+/// session the user opened on the device's page when there is one. Otherwise
+/// it looks the device up in the scan list, opens its own connection, runs,
+/// disconnects, and releases the peripheral.
 final class CommandRunner extends ChangeNotifier {
-  CommandRunner(this._scanner, this._options, this._pairings, this._selected, this._toasts);
+  CommandRunner(this._scanner, this._options, this._registrations, this._selected, this._session, this._toasts);
 
   final BleScanner _scanner;
-  final BlueConnectOptions _options;
-  final PairingRepository _pairings;
+  /// The options a session is created with, read when one is created. The
+  /// link log changes the value.
+  final ValueListenable<BlueConnectOptions> _options;
+  final RegistrationRepository _registrations;
   final SelectedDevice _selected;
+  final DeviceSession _session;
   final Toasts _toasts;
   bool _busy = false;
-  final Map<Tier, bool> _ledOn = {};
-  final Map<Tier, String> _pairResult = {};
+  final Map<Tier, String> _registerResult = {};
 
   bool get isBusy => _busy;
 
-  /// LED 1 as last reported by the device, per tier page; absent until read.
-  bool? ledOn(Tier tier) => _ledOn[tier];
+  /// The registration card's result line.
+  String registerResult(Tier tier) => _registerResult[tier] ?? '';
 
-  /// The pairing card's result line.
-  String pairResult(Tier tier) => _pairResult[tier] ?? '';
-
-  /// Find the selected device, connect, run [body], disconnect, close. The
-  /// connection is never kept between commands.
-  Future<T> _session<T>(LinkSecurity security, Future<T> Function(VerdigrisPeripheral) body) async {
+  /// Find the selected device, connect, run [body], and close the session,
+  /// which disconnects.
+  Future<T> _once<T>(LinkSecurity security, Future<T> Function(SecurePeripheral) body) async {
     final peripheral = _scanner.createPeripheral(await _selected.find());
-    final verdigris = VerdigrisPeripheral(peripheral, _options, security);
+    final secure = SecurePeripheral(peripheral, _options.value, security);
     try {
       await peripheral.connect();
-      final result = await body(verdigris);
-      await peripheral.disconnect();
-      return result;
+      return await body(secure);
     } finally {
-      await verdigris.close();
+      await secure.close();
     }
   }
 
-  /// A command on the session of the app's pairing with the selected device
-  /// in the tier. A failure becomes an error toast, and null is returned.
-  Future<T?> run<T>(Tier tier, Future<T> Function(VerdigrisPeripheral) body) async {
+  /// A command on the open session, or on a session of the app's registration
+  /// with the selected device in the tier. A failure becomes an error toast, and null is returned.
+  Future<T?> run<T>(Tier tier, Future<T> Function(SecurePeripheral) body) async {
     if (_busy) return null;
     _setBusy(true);
     try {
-      return await _session(await _pairings.security(_selected.id, tier), body);
+      final open = _session.peripheral(_selected.id);
+      if (open != null) {
+        // A session has one tier, and the device checks each command
+        // against it.
+        if (_session.tier != tier) {
+          throw StateError('The open session is ${_session.tier?.key} privilege. Disconnect to run a ${tier.key} privilege command.');
+        }
+        return await body(open);
+      }
+      return await _once(await _registrations.security(_selected.id, tier), body);
     } catch (e) {
-      debugPrint("Verdigris command failed against '${_selected.name ?? ''}': $e");
+      debugPrint("Command failed against '${_selected.name ?? ''}': $e");
       _toasts.error(describe(e));
       return null;
     } finally {
@@ -77,57 +86,38 @@ final class CommandRunner extends ChangeNotifier {
     }
   }
 
-  Future<void> readLed(Tier tier) async {
-    final on = await run(tier, (v) => v.getLed());
-    if (on != null) {
-      _ledOn[tier] = on;
-      notifyListeners();
-    }
-  }
-
-  /// Tap on the LED: read it when unknown, otherwise switch it.
-  Future<void> tapLed(Tier tier) async {
-    final current = _ledOn[tier];
-    if (current == null) {
-      await readLed(tier);
-      return;
-    }
-    final on = await run(tier, (v) => v.setLed(!current));
-    if (on != null) {
-      _ledOn[tier] = on;
-      notifyListeners();
-    }
-  }
-
-  /// The ceremony: an XX session that accepts any device key, then `Pair`, then
+  /// The ceremony: an XX session that accepts any device key, then `Register`, then
   /// the button on the board. On Ack the device key is pinned for the tier and
   /// the selection moves to the device id.
-  Future<void> pair(Tier tier) async {
+  Future<void> register(Tier tier) async {
     if (_busy) return;
     _setBusy(true);
-    _pairResult[tier] = 'Press ${tier.button} on the device to confirm…';
+    final button = DeviceModels.confirmButton(tier);
+    _registerResult[tier] = 'Press $button on the device to confirm…';
     notifyListeners();
     try {
+      // Registration needs its own connection, and the device accepts one.
+      await _session.close();
       final device = await _selected.find();
-      final key = await _session(_pairings.pairingSecurity(tier), (v) {
+      final key = await _once(_registrations.registrationSecurity(tier), (v) {
         // The marker a hardware test watches for to confirm over USB.
-        debugPrint('ZAFFRE-PAIR: armed ${tier.key}');
-        return v.pair(tier.privilege);
+        debugPrint('ZAFFRE-REGISTER: armed ${tier.key}');
+        return v.register(tier.privilege);
       });
-      final id = await _pairings.record(tier, key, _advertisedName(device));
+      final id = await _registrations.record(tier, key, _advertisedName(device));
       _selected.select(id, device.localName);
-      _pairResult[tier] = '';
-    } on VerdigrisException catch (e) {
+      _registerResult[tier] = '';
+    } on CommandException catch (e) {
       if (e.status == Status.STATUS_UNAUTHENTICATED) {
-        _pairResult[tier] = e.detail != null
-            ? 'Pairing not confirmed: ${e.detail}'
-            : 'Pairing not confirmed. Press ${tier.button} on the device and try again.';
+        _registerResult[tier] = e.detail != null
+            ? 'Registration not confirmed: ${e.detail}'
+            : 'Registration not confirmed. Press $button on the device and try again.';
       } else {
-        _pairResult[tier] = '';
+        _registerResult[tier] = '';
         _toasts.error(describe(e));
       }
     } catch (e) {
-      _pairResult[tier] = '';
+      _registerResult[tier] = '';
       _toasts.error(describe(e));
     } finally {
       _setBusy(false);
@@ -171,7 +161,7 @@ final class CommandRunner extends ChangeNotifier {
     try {
       // The key is checked before it is stored.
       await LinkIdentity.fromPrivateKey(credential.appPrivateKey);
-      final id = await _pairings.record(tier, credential.devicePublicKey, credential.deviceName,
+      final id = await _registrations.record(tier, credential.devicePublicKey, credential.deviceName,
           origin: CredentialOrigin.provisioned, identity: credential.appPrivateKey);
       _selected.select(id, BlueConnectConstants.displayName(credential.deviceName));
     } catch (e) {
@@ -186,12 +176,13 @@ final class CommandRunner extends ChangeNotifier {
     if (_busy) return;
     _setBusy(true);
     try {
+      await _session.close();
       final device = await _selected.find();
       final enrollmentIdentity = await LinkIdentity.fromPrivateKey(card.enrollmentPrivateKey);
       final security = LinkSecurity(enrollmentIdentity, card.devicePublicKey);
-      final lowPublicKey = _pairings.publicKey(Tier.low);
-      await _session(security, (v) => v.enroll(lowPublicKey));
-      final id = await _pairings.record(Tier.low, card.devicePublicKey, card.deviceName ?? _advertisedName(device),
+      final lowPublicKey = _registrations.publicKey(Tier.low);
+      await _once(security, (v) => v.enroll(lowPublicKey));
+      final id = await _registrations.record(Tier.low, card.devicePublicKey, card.deviceName ?? _advertisedName(device),
           origin: CredentialOrigin.enrolled);
       _selected.select(id, device.localName);
     } catch (e) {
@@ -202,28 +193,48 @@ final class CommandRunner extends ChangeNotifier {
     }
   }
 
-  /// Sends `Unpair` on the pinned session, then deletes the local pairing even
+  /// Sends `Unregister` on the pinned session, then deletes the local registration even
   /// if the call failed. The board can be cleared by its button or over USB,
-  /// and a pairing the device no longer holds would block the next session.
-  Future<void> unpair(Tier tier) async {
+  /// and a registration the device no longer holds would block the next session.
+  /// Unregister is complete when the app's record is cleared, because the app then
+  /// holds no key for the tier. A failed call shows a warning toast, which
+  /// reports only that the device's slot was not cleared.
+  Future<void> unregister(Tier tier) async {
     if (_busy) return;
     final id = _selected.id;
-    if (id == null || _pairings.pairing(id, tier) == null) {
-      _toasts.error('Not paired.');
+    if (id == null || _registrations.registration(id, tier) == null) {
+      _toasts.error('Not registered.');
       return;
     }
     _setBusy(true);
     try {
-      await _session(await _pairings.security(id, tier), (v) => v.unpair());
+      await _session.close();
+      await _once(await _registrations.security(id, tier), (v) => v.unregister());
     } catch (e) {
-      debugPrint('Device-side unpair (${tier.logName}) failed; clearing the local pairing anyway: $e');
+      debugPrint('Device-side unregister (${tier.logName}) failed; clearing the local registration anyway: $e');
+      _toasts.warning('Unregistered. Device not reached.');
     } finally {
       _setBusy(false);
     }
-    await _pairings.clear(id, tier);
-    _pairResult[tier] = '';
+    await _registrations.clear(id, tier);
+    _registerResult[tier] = '';
     notifyListeners();
   }
+
+  /// Opens the session that commands then use, in the high tier when the app
+  /// is registered in it and in the low tier otherwise. A failure becomes an
+  /// error toast.
+  Future<void> connect() async {
+    final registered = _selected.registered;
+    final tier = registered?.high != null ? Tier.high : (registered?.low != null ? Tier.low : null);
+    if (tier == null) {
+      _toasts.error('Not registered.');
+      return;
+    }
+    await exclusive(() => _session.open(tier));
+  }
+
+  Future<void> disconnect() => exclusive(_session.close);
 
   void _setBusy(bool value) {
     _busy = value;

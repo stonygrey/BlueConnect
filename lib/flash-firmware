@@ -10,17 +10,44 @@
 # SNR to select a specific J-Link by serial number when more than one is
 # attached.
 #
+# The script flashes the build directory of BOARD. With SNR set, it first reads
+# the board version of that kit from `nrfutil device list` and stops if the kit
+# is a different board. A board or a kit that the table below does not list is
+# flashed without the check.
+#
 # Prerequisites: SEGGER J-Link tools installed; kit connected via the
 # onboard J-Link USB and powered on. From WSL the probe must first be
 # attached with usbipd (see documents/build-deploy.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-"$(dirname "$0")/build-firmware" "$@"
-
 export PATH="$HOME/bin:$PATH"
 
 NCS_VERSION="${NCS_VERSION:-v3.4.0}"
+BOARD="${BOARD:-nrf54l15dk/nrf54l15/cpuapp}"
+
+# The board version that the onboard J-Link of each kit reports.
+case "${BOARD%%/*}" in
+  nrf54l15dk) EXPECTED_PCA="PCA10156" ;;
+  nrf52840dk) EXPECTED_PCA="PCA10056" ;;
+  nrf7002dk)  EXPECTED_PCA="PCA10143" ;;
+  *)          EXPECTED_PCA="" ;;
+esac
+
+# nrfutil prints one block for each kit: the serial number on a line of its
+# own, then a "Board version" line. The serial number is compared as a number,
+# because the J-Link tools print it with and without leading zeros.
+if [[ -n "${SNR:-}" && -n "$EXPECTED_PCA" ]]; then
+  ATTACHED_PCA="$(nrfutil device list 2>/dev/null | awk -v snr="$SNR" '
+    /^[0-9]+$/ { found = ($1 + 0 == snr + 0) }
+    found && /^Board version/ { print $3; exit }' || true)"
+  if [[ -n "$ATTACHED_PCA" && "$ATTACHED_PCA" != "$EXPECTED_PCA" ]]; then
+    echo "The kit with J-Link serial number $SNR is a $ATTACHED_PCA. BOARD=$BOARD is built for a $EXPECTED_PCA. Nothing was flashed." >&2
+    exit 1
+  fi
+fi
+
+"$(dirname "$0")/build-firmware" "$@"
 
 if [[ -z "${NCS_ROOT:-}" ]]; then
   for candidate in /opt/nordic/ncs "$HOME/ncs"; do
@@ -32,7 +59,7 @@ if [[ -z "${NCS_ROOT:-}" ]]; then
   NCS_ROOT="${NCS_ROOT:-/opt/nordic/ncs}"
 fi
 
-BUILD_DIR="$(pwd)/firmware/noise/build"
+BUILD_DIR="$(pwd)/firmware/noise/build-${BOARD%%/*}"
 WORKSPACE="$NCS_ROOT/$NCS_VERSION"
 
 SNR_ARG=""

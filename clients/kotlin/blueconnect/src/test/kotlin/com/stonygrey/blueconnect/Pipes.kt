@@ -10,6 +10,7 @@ import com.stonygrey.blueconnect.abstractions.ConnectionState
 import com.stonygrey.blueconnect.abstractions.Rssi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 
 val pipeAdvertisement = Advertisement("pipe", "pipe", "pipe", true, false, ByteArray(0), Rssi(-50), System.currentTimeMillis())
@@ -63,14 +64,38 @@ class ScriptedPipe : BlePeripheral {
     }
 }
 
-/** Two cross-wired in-memory peripherals. Each [write] is one ATT value. */
+/**
+ * Two cross-wired in-memory peripherals. Each [write] is one ATT value.
+ * [dropped] disconnects a pipe as a device does when it ends the connection.
+ * [droppedDuringRead] does the same and fails the read in progress before
+ * any state is emitted.
+ */
 class LoopbackPipe private constructor(override var mtu: Int) : BlePeripheral {
     private val inbound = Channel<ByteArray>(Channel.UNLIMITED)
     private lateinit var peer: LoopbackPipe
+    private val _states = MutableSharedFlow<ConnectionState>(extraBufferCapacity = 4)
 
     override val advertisement = pipeAdvertisement
-    override val isConnected = true
-    override val states: Flow<ConnectionState> = emptyFlow()
+
+    @Volatile
+    override var isConnected = true
+        private set
+    override val states: Flow<ConnectionState> = _states
+
+    /** Whether the pipe was connected when [close] was called; null before the call. */
+    @Volatile
+    var connectedAtClose: Boolean? = null
+        private set
+
+    fun dropped() {
+        isConnected = false
+        _states.tryEmit(ConnectionState.DISCONNECTED)
+    }
+
+    fun droppedDuringRead() {
+        isConnected = false
+        inbound.close(BleTransportException("disconnected"))
+    }
 
     companion object {
         fun pair(mtu: Int = 20): Pair<LoopbackPipe, LoopbackPipe> {
@@ -93,6 +118,8 @@ class LoopbackPipe private constructor(override var mtu: Int) : BlePeripheral {
     }
 
     override suspend fun close() {
+        connectedAtClose = isConnected
+        isConnected = false
         inbound.close()
     }
 }

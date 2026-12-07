@@ -410,6 +410,7 @@ FodyWeavers.xsd
 # JetBrains Rider
 *.sln.iml
 .idea/
+.junie/
 
 ##
 ## Visual studio for Mac
@@ -490,13 +491,15 @@ $RECYCLE.BIN/
 ## Firmware (Zephyr / nRF Connect SDK / nanopb)
 ##
 
-# west/CMake build output
-firmware/**/build/
-firmware/**/build-update/
+# west/CMake build output, one directory for each board:
+# build-<board> and build-update-<board>
+firmware/**/build-*/
 
-# Build-time copies of the repo-root proto (configure_file in CMakeLists)
-firmware/**/src/verdigris.proto
-firmware/**/src/verdigris.options
+# Build-time copies of the repo-root proto files (configure_file in CMakeLists)
+firmware/**/src/link.proto
+firmware/**/src/link.options
+firmware/**/src/application.proto
+firmware/**/src/application.options
 
 # Generic C/embedded artifacts
 *.o
@@ -506,6 +509,10 @@ firmware/**/src/verdigris.options
 
 # Noise endorsement CA private key (tool-only; never firmware or Zaffre)
 lib/noise-ca.key
+# Its public half. lib/device noise-ca-gen writes both files, and
+# lib/device noise-ca-root writes this one to the device, so each checkout
+# has the files of its own CA.
+lib/noise-ca.pub
 
 # Firmware signing private key (MCUboot verifies its signatures)
 lib/firmware-signing.key

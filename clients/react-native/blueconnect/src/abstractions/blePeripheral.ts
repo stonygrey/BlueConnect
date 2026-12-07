@@ -6,7 +6,7 @@ import type { Advertisement } from './advertisement';
 export type ConnectionState = 'disconnected' | 'connected';
 
 /**
- * One GATT connection to a Verdigris device. `read` returns one ATT value
+ * One GATT connection to a BlueConnect device. `read` returns one ATT value
  * (one notification); `write` sends raw bytes, split at `mtu`. Segmentation
  * is above this in `SegmentLink`.
  */

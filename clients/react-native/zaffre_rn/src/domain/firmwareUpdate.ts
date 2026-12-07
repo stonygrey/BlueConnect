@@ -1,21 +1,12 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
-import {
-  BlueConnectError,
-  VerdigrisError,
-  VerdigrisPeripheral,
-  isThroughputControl,
-  type BleScanner,
-  type BlueConnectOptions,
-} from '@stonygrey/blueconnect';
 import { FirmwareUpdater, type UpdateStep } from '@stonygrey/blueconnect-dfu';
 
-import type { PairingRepository } from '../data/pairingRepository';
-import type { SelectedDevice } from '../data/selectedDevice';
 import { Observable } from '../state/observable';
 import type { CommandRunner } from './commandRunner';
-import { NoiseMcuMgrLink } from './noiseMcuMgrLink';
+import type { Toasts } from './toasts';
+import type { McuMgrSessions } from './mcuMgrSessions';
 
 /** A firmware image the user chose: the file's name, its bytes, and the version and hash in its MCUboot header. */
 export interface FirmwareImage {
@@ -44,8 +35,8 @@ const stepText: Record<UpdateStep, string> = {
  * Updates the selected device's firmware. Nordic's library, in the
  * `blueconnect-dfu` module, uploads the image to the second slot, marks it for
  * one trial start, resets the device, and confirms the image once the device
- * answers again. Its frames go through `NoiseMcuMgrLink`, so each one is a
- * command on a high privilege Noise session.
+ * answers again. Its frames go through a link from `McuMgrSessions`, so each
+ * one is a command on a high privilege Noise session.
  *
  * The confirm is sent on a session opened with the new firmware. If the new
  * firmware cannot open that session, no confirm is sent, and the device goes
@@ -64,14 +55,12 @@ export class FirmwareUpdate extends Observable {
   private readonly updater: FirmwareUpdater;
 
   constructor(
-    private readonly scanner: BleScanner,
-    private readonly options: BlueConnectOptions,
-    private readonly pairings: PairingRepository,
-    private readonly selected: SelectedDevice,
-    private readonly commands: CommandRunner
+    sessions: McuMgrSessions,
+    private readonly commands: CommandRunner,
+    private readonly toasts: Toasts
   ) {
     super();
-    this.updater = new FirmwareUpdater(new NoiseMcuMgrLink(() => this.open()));
+    this.updater = new FirmwareUpdater(sessions.link(reappearMs));
   }
 
   /** Reads the MCUboot header of a chosen file. A file that is not a signed image is refused. */
@@ -139,33 +128,12 @@ export class FirmwareUpdate extends Observable {
         this.notify();
       }
     });
+    // The update card keeps a failure as its status. It is also shown as a
+    // toast, as every failure of the device is.
+    if (this.status.startsWith('Failed')) this.toasts.error(this.status);
   }
 
   cancel(): void {
     this.updater.cancel();
-  }
-
-  /** Opens a high privilege session with the selected device. */
-  private async open(): Promise<VerdigrisPeripheral> {
-    const id = this.selected.id;
-    if (this.pairings.pairing(id, 'high') === null) {
-      throw new Error('A firmware update needs a high privilege pairing.');
-    }
-    const security = this.pairings.security(id, 'high');
-    const started = Date.now();
-    for (;;) {
-      let verdigris: VerdigrisPeripheral | null = null;
-      try {
-        const peripheral = this.scanner.createPeripheral(await this.selected.find());
-        verdigris = new VerdigrisPeripheral(peripheral, this.options, security);
-        await peripheral.connect();
-        if (isThroughputControl(peripheral)) await peripheral.requestHighThroughput();
-        return verdigris;
-      } catch (e) {
-        await verdigris?.close();
-        if (!(e instanceof BlueConnectError) || e instanceof VerdigrisError || Date.now() - started > reappearMs) throw e;
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
   }
 }

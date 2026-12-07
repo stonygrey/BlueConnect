@@ -1,16 +1,17 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+import BlueConnect
 import Foundation
 import XCTest
 
-/// Updates a Verdigris board's firmware over the radio on Mac Catalyst: select
-/// the board, pair the high tier if the app is not paired in it, read the
+/// Updates a board's firmware over the radio on Mac Catalyst: select
+/// the board, register the high tier if the app is not registered in it, read the
 /// running version, choose the image, and run the update until the board has
 /// restarted and the image is confirmed.
 ///
 /// It needs the board advertising, the Bluetooth permission granted,
-/// `lib/device confirm` running in a loop if the app is not yet paired, and
+/// `lib/device confirm` running in a loop if the app is not yet registered, and
 /// the path of a signed image with a version higher than the board's in
 /// `FIRMWARE_IMAGE`. xcodebuild passes it to the test when it is set as
 /// `TEST_RUNNER_FIRMWARE_IMAGE`.
@@ -24,28 +25,29 @@ final class FirmwareUpdateTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
-        // The board under test is the row marked as paired with this app, or
+        // The board under test is the row marked as registered with this app, or
         // else the row that advertises a serial number.
-        openTab(app, "Devices")
-        let paired = deviceRow(app, labelled: ".*paired: .*")
-        if paired.waitForExistence(timeout: 15) {
-            press(paired)
+        let registered = deviceRow(app, labelled: ".*registered: .*")
+        if registered.waitForExistence(timeout: 15) {
+            press(registered)
         } else {
-            let named = deviceRow(app, labelled: ".*Verdigris [0-9]+.*")
-            XCTAssertTrue(named.waitForExistence(timeout: 60), "no Verdigris device found")
+            let name = NSRegularExpression.escapedPattern(for: ProductConstants.deviceName)
+            let named = deviceRow(app, labelled: ".*" + name + " [0-9]+.*")
+            XCTAssertTrue(named.waitForExistence(timeout: 60), "no BlueConnect device found")
             press(named)
         }
 
-        // Selecting a row opens the Noise tab.
-        let pair = element(app, "pair-high")
-        if pair.waitForExistence(timeout: 5) {
-            waitUntilEnabled(pair)
-            press(pair)
+        // Selecting a row opens the device's page.
+        openSection(app, "security")
+        let register = element(app, "register-high")
+        if register.waitForExistence(timeout: 5) {
+            waitUntilEnabled(register)
+            press(register)
             let status = element(app, "status-high")
-            XCTAssertTrue(waitFor(status, toContain: "Sessions are encrypted", timeout: 45), "high did not pair: \(status.label)")
+            XCTAssertTrue(waitFor(status, toContain: "Sessions are encrypted", timeout: 45), "high did not register: \(status.label)")
         }
 
-        openTab(app, "Tools")
+        openSection(app, "firmware")
         let read = element(app, "update-read")
         XCTAssertTrue(read.waitForExistence(timeout: 10))
         waitUntilEnabled(read)
@@ -90,10 +92,12 @@ final class FirmwareUpdateTests: XCTestCase {
             NSPredicate(format: "identifier == 'device-row' AND label MATCHES %@", pattern)).firstMatch
     }
 
-    private func openTab(_ app: XCUIApplication, _ name: String) {
-        let radio = app.radioButtons[name].firstMatch
-        XCTAssertTrue(radio.waitForExistence(timeout: 5), "tab \(name) not found")
-        press(radio)
+    /// Opens a section of the selected device. Mac Catalyst shows the
+    /// device's sections beside the open page.
+    private func openSection(_ app: XCUIApplication, _ name: String) {
+        let row = element(app, "section-\(name)")
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "section \(name) not found")
+        press(row)
     }
 
     /// A Mac Catalyst app driven from a macOS test runner needs mouse clicks.

@@ -18,7 +18,11 @@ import 'link_protocol.dart';
 /// handshake every message is sealed as a `0x02` frame. The responder is the
 /// firmware, and the tests use Torann's responder.
 final class SecureLink {
-  SecureLink(BlePeripheral peripheral, int maxFrame, this._security) : _segments = SegmentLink(peripheral, maxFrame);
+  /// With [logPlaintext] set, [send] logs each message before it is sealed
+  /// and [receive] logs each one after it is opened, as [IoLog.plain] lines.
+  /// A handshake message passes through neither method and has no plaintext
+  /// line.
+  SecureLink(BlePeripheral peripheral, int maxFrame, this._security, {this._logPlaintext = false}) : _segments = SegmentLink(peripheral, maxFrame);
 
   /// Bound into the handshake transcript. Framing is below this layer.
   static final prologue = Uint8List.fromList('BlueConnectLink/1'.codeUnits);
@@ -37,6 +41,7 @@ final class SecureLink {
 
   final SegmentLink _segments;
   final LinkSecurity _security;
+  final bool _logPlaintext;
   Transport? _transport;
   bool _closed = false;
 
@@ -104,6 +109,7 @@ final class SecureLink {
 
   Future<void> send(Uint8List message) async {
     await establish();
+    if (_logPlaintext) IoLog.io(IoLog.plain('write', message));
     final sealed = await _step(() => _transport!.writeMessage(message));
     await _writeTyped(FrameType.encrypted, sealed);
   }
@@ -113,11 +119,14 @@ final class SecureLink {
     while (true) {
       final (type, payload) = await _readTyped();
       if (type == FrameType.encrypted) {
+        final Uint8List message;
         try {
-          return await _transport!.readMessage(payload);
+          message = await _transport!.readMessage(payload);
         } on TorannException catch (e) {
           throw LinkSecurityException('AEAD authentication failed; the frame was forged, corrupted, or replayed.', e);
         }
+        if (_logPlaintext) IoLog.io(IoLog.plain('read', message));
+        return message;
       }
       if (type == FrameType.plaintext) {
         throw LinkSecurityException('Plaintext frame on a secure link.');
@@ -141,7 +150,7 @@ final class SecureLink {
     }
     final pin = _security.pinnedPeerKey;
     if (pin != null && !_equal(remoteStatic, pin)) {
-      throw LinkSecurityException("Peer's static key does not match the paired key.");
+      throw LinkSecurityException("Peer's static key does not match the registered key.");
     }
   }
 
@@ -176,14 +185,14 @@ final class SecureLink {
 
   Future<void> _writeTyped(int type, Uint8List payload) async {
     final bundled = FrameType.bundle(type, payload);
-    IoLog.info(IoLog.message('write', type, bundled));
+    IoLog.io(IoLog.message('write', type, bundled));
     await _segments.write(bundled);
   }
 
   Future<(int, Uint8List)> _readTyped() async {
     final bundled = await _segments.read();
     final (type, payload) = FrameType.split(bundled);
-    IoLog.info(IoLog.message('read', type, bundled));
+    IoLog.io(IoLog.message('read', type, bundled));
     return (type, payload);
   }
 

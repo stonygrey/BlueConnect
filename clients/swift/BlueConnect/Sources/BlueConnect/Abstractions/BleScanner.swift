@@ -19,16 +19,16 @@ public struct ScanEvent: Sendable {
     }
 }
 
-/// A BLE central that scans for Verdigris devices and creates peripherals for
+/// A BLE central that scans for BlueConnect devices and creates peripherals for
 /// them. Platform backends implement it over the shared
 /// `AdvertisementRegistry`.
 public protocol BleScanner: AnyObject, Sendable {
     /// Every device seen within the last `BlueConnectConstants.scannerExpiration`.
     var peripherals: [Advertisement] { get }
     var isScanning: Bool { get }
-    /// The token keys of the app's pairings, one per device and tier. A device
+    /// The token keys of the app's registrations, one per device and tier. A device
     /// whose tokens match one is listed under that key's device id at every
-    /// address. Set the list again whenever a pairing changes.
+    /// address. Set the list again whenever a registration changes.
     var identityKeys: [IdentityKey] { get set }
     /// Starts scanning. Returns once the radio is on and the scan is running.
     func start() async throws

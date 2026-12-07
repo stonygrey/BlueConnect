@@ -5,26 +5,39 @@ import BlueConnect
 import Foundation
 import Torann
 
-/// A Verdigris responder on the far end of a `LoopbackPipe`. It runs Torann's
+/// A responder on the far end of a `LoopbackPipe`. It runs Torann's
 /// responder side of the handshake, XX or IK by the length of message 1, and
 /// answers each sealed request through `handler`. It checks the lengths and the
 /// empty payload as the firmware does.
+///
+/// Before it answers `Close`, it calls `onClose` with the app's end of the
+/// pipe. Without `onClose` it disconnects that end, as the firmware ends the
+/// connection after `Close`.
 final class FakeDevice: @unchecked Sendable {
-    typealias Handler = @Sendable (Verdigris_Request) -> [Verdigris_Response]
+    /// Answers one request. `raw` is the request as it was received, which an
+    /// application request needs, because `Link_Request` decodes only the id
+    /// of one. Each element returned is one encoded response.
+    typealias Handler = @Sendable (_ request: Link_Request, _ raw: Data) -> [Data]
+    typealias OnClose = @Sendable (_ app: LoopbackPipe) -> Void
 
     let identity: LinkIdentity
     private let pipe: LoopbackPipe
     private let handler: Handler
+    private let onClose: OnClose
     private let lock = NSLock()
     private var handshakeLengths: [Int] = []
     private var pattern = ""
     private var message3Payload: Data?
     private var task: Task<Void, any Error>?
 
-    init(pipe: LoopbackPipe, identity: LinkIdentity? = nil, handler: @escaping Handler = FakeDevice.echoHandler) throws {
+    init(
+        pipe: LoopbackPipe, identity: LinkIdentity? = nil, handler: @escaping Handler = FakeDevice.echoHandler,
+        onClose: @escaping OnClose = { $0.dropped() }
+    ) throws {
         self.pipe = pipe
         self.identity = try identity ?? LinkIdentity.generate()
         self.handler = handler
+        self.onClose = onClose
     }
 
     /// The lengths of the handshake messages, in order, as the device saw them.
@@ -55,29 +68,29 @@ final class FakeDevice: @unchecked Sendable {
         task?.cancel()
     }
 
-    static let echoHandler: Handler = { request in
-        var response = Verdigris_Response()
+    /// Acknowledges the link commands, returns an MCUmgr frame as it was
+    /// sent, and answers an application request with the request's own
+    /// fields, so that a test reads back what it sent.
+    static let echoHandler: Handler = { request, raw in
+        var response = Link_Response()
         response.id = request.id
         response.status = .ok
         switch request.op {
-        case .echo(let echo):
-            response.echo.payload = echo.payload
-        case .getSerialNumber:
-            response.name.name = "Verdigris 0042"
-        case .pair, .unpair, .enroll:
-            response.ack = Verdigris_AckResponse()
-        case .getLed:
-            response.led.on = true
-        case .setLed(let led):
-            response.led.on = led.on
-        default:
-            response.status = .unknownOp
+        case .registerClient, .unregisterClient, .enroll, .close:
+            response.ack = Link_AckResponse()
+        case .mcumgr(let mcumgr):
+            response.mcumgr.frame = mcumgr.frame
+        case nil:
+            var header = Link_Request()
+            header.id = request.id
+            let prefix = (try? header.serializedData().count) ?? 0
+            return [((try? response.serializedData()) ?? Data()) + raw.dropFirst(prefix)]
         }
-        return [response]
+        return [(try? response.serializedData()) ?? Data()]
     }
 
     private func serve() async throws {
-        let segments = SegmentLink(peripheral: pipe, maxMessage: VerdigrisPeripheral.maxFrame)
+        let segments = SegmentLink(peripheral: pipe, maxMessage: SecurePeripheral.maxFrame)
         let keyPair = try LinkProtocol.xx.createKeyPair(privateKey: identity.privateKey)
         defer { keyPair.close() }
         while !Task.isCancelled {
@@ -130,9 +143,11 @@ final class FakeDevice: @unchecked Sendable {
                 }
                 guard sealedType == FrameType.encrypted else { continue }
                 let plaintext = try transport.readMessage(sealed)
-                let request = try Verdigris_Request(serializedBytes: plaintext)
-                for response in handler(request) {
-                    let body = try response.serializedData()
+                let request = try Link_Request(serializedBytes: plaintext)
+                if case .close = request.op, let app = pipe.peer {
+                    onClose(app)
+                }
+                for body in handler(request, plaintext) {
                     let out = try transport.writeMessage(payload: body)
                     try await segments.write(FrameType.bundle(FrameType.encrypted, out))
                 }

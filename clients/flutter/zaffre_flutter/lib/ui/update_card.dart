@@ -10,10 +10,10 @@ import '../domain/command_runner.dart';
 import '../domain/firmware_update.dart';
 import '../domain/soak_loop.dart';
 
-/// The firmware update card of the Tools tab: the version the device runs,
+/// The firmware update card of the Firmware page: the version the device runs,
 /// the image file to send, and the update's progress. The device accepts an
 /// update only on a high privilege session, so the buttons need a high
-/// pairing.
+/// registration.
 class UpdateCard extends StatelessWidget {
   const UpdateCard({super.key});
 
@@ -22,8 +22,8 @@ class UpdateCard extends StatelessWidget {
     final update = context.watch<FirmwareUpdate>();
     final selected = context.watch<SelectedDevice>();
     final busy = context.watch<CommandRunner>().isBusy || context.watch<SoakLoop>().isRunning;
-    final paired = selected.paired?.high != null;
-    final canRun = paired && !busy;
+    final registered = selected.registered?.high != null;
+    final canRun = registered && !busy;
     final image = update.image;
     final progress = update.progress;
     return Card(
@@ -51,7 +51,7 @@ class UpdateCard extends StatelessWidget {
           ]),
           if (progress != null) Padding(padding: const EdgeInsets.only(top: 8), child: LinearProgressIndicator(key: const ValueKey('update-progress'), value: progress)),
           if (update.status.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(update.status, key: const ValueKey('update-status'))),
-          if (!paired) const Padding(padding: EdgeInsets.only(top: 8), child: Text('An update needs a high privilege pairing with the device.', style: TextStyle(fontSize: 12))),
+          if (!registered) const Padding(padding: EdgeInsets.only(top: 8), child: Text('An update needs a high privilege registration with the device.', style: TextStyle(fontSize: 12))),
         ]),
       ),
     );

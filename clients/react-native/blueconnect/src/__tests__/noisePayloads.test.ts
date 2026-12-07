@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { LinkSecurityError } from '../abstractions/errors';
+import { ProductConstants } from '../abstractions/productConstants';
 import { base64UrlEncode } from '../core/base64';
 import { NoiseEnrollmentPayload, NoiseQrPayload } from '../secure/noisePayloads';
 
@@ -20,12 +21,12 @@ function randomKey(): Uint8Array {
 test('credential round trip preserves keys and tier', () => {
   const app = randomKey();
   const device = randomKey();
-  const original = new NoiseQrPayload('high', app, device, 'Verdigris 1');
+  const original = new NoiseQrPayload('high', app, device, `${ProductConstants.deviceName} 1`);
   const parsed = NoiseQrPayload.parse(original.encode())!;
   expect(parsed.tier).toBe('high');
   expect(parsed.appPrivateKey).toEqual(app);
   expect(parsed.devicePublicKey).toEqual(device);
-  expect(parsed.deviceName).toBe('Verdigris 1');
+  expect(parsed.deviceName).toBe(`${ProductConstants.deviceName} 1`);
 });
 
 test('credential parse rejects all-zero keys', () => {
@@ -33,7 +34,7 @@ test('credential parse rejects all-zero keys', () => {
 });
 
 test('enrollment round trips with and without a name', () => {
-  const named = new NoiseEnrollmentPayload(key(1), key(2), 'Verdigris 0001');
+  const named = new NoiseEnrollmentPayload(key(1), key(2), `${ProductConstants.deviceName} 0001`);
   const parsed = NoiseEnrollmentPayload.parse(named.encode())!;
   expect(parsed.enrollmentPrivateKey).toEqual(named.enrollmentPrivateKey);
   expect(parsed.devicePublicKey).toEqual(named.devicePublicKey);

@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../abstractions/exceptions.dart';
-import '../verdigris/verdigris_peripheral.dart';
+import '../link/secure_peripheral.dart';
 import 'link_protocol.dart';
 
 /// A USB-provisioned Noise credential as the QR carries it:

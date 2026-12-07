@@ -18,14 +18,14 @@ public interface IScanner : IObservable<ScanState>, IDisposable, IAsyncDisposabl
     IReadOnlyList<IAdvertisement> Peripherals { get; }
 
     /// <summary>
-    /// The token keys of the devices this client is paired with. The device's
+    /// The token keys of the devices this client is registered with. The device's
     /// address changes and no bond exists to resolve it, so the scanner
     /// recognizes the device from the tokens in its advertisement.
     ///
     /// A device whose token matches a key is listed under that key's <see
     /// cref="IdentityKey.DeviceId"/> at every address. Any other device is
     /// listed under the id the platform reports. The application sets the whole
-    /// list whenever a pairing is added or removed.
+    /// list whenever a registration is added or removed.
     /// </summary>
     IReadOnlyList<IdentityKey> IdentityKeys { get; set; }
 

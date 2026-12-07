@@ -8,15 +8,17 @@ using Google.Protobuf;
 using StonyGrey.BlueConnect.Abstractions;
 using StonyGrey.BlueConnect.Core;
 using StonyGrey.BlueConnect.Secure;
-using StonyGrey.BlueConnect.Verdigris.Protocol;
+using StonyGrey.BlueConnect.Link.Protocol;
+
+using Commands = Zaffre.Protocol;
 
 namespace Zaffre.Services.Simulated;
 
 /// <summary>
 /// Fake peripheral used with <see cref="SimulatedScanner"/>. It has realistic
-/// connect latency, the occasional failure, and a small Verdigris responder
-/// with Noise sessions and the pairing ceremony. A short delay stands in for
-/// the button press. Its identity and pairing are kept in Preferences.
+/// connect latency, the occasional failure, and a small BlueConnect responder
+/// with Noise sessions and the registration ceremony. A short delay stands in for
+/// the button press. Its identity and registration are kept in Preferences.
 /// </summary>
 public sealed class SimulatedPeripheral : IPeripheral
 {
@@ -34,9 +36,7 @@ public sealed class SimulatedPeripheral : IPeripheral
     private ResponderEndpoint? _endpoint;
     private CancellationTokenSource? _responderCts;
     private Task? _responder;
-    private long _simTimeOffsetMs;
-    private string? _simName;
-    private bool _simLed;
+    private uint _simAdvertisingIntervalMs = 100;
 
     public SimulatedPeripheral(IAdvertisement advertisement)
     {
@@ -54,8 +54,8 @@ public sealed class SimulatedPeripheral : IPeripheral
         }
     }
 
-    /// <summary>The simulated device's pairing state (advertised by <see cref="SimulatedScanner"/>).</summary>
-    public static bool IsDevicePaired => PinLow is not null || PinHigh is not null;
+    /// <summary>The simulated device's registration state (advertised by <see cref="SimulatedScanner"/>).</summary>
+    public static bool IsDeviceRegistered => PinLow is not null || PinHigh is not null;
 
     private static byte[]? PinLow
     {
@@ -194,12 +194,12 @@ public sealed class SimulatedPeripheral : IPeripheral
     /// <summary>The firmware's dispatcher, in miniature (Noise via Torann).</summary>
     private async Task RunResponder(ResponderEndpoint endpoint, CancellationToken ct)
     {
-        var segments = new SegmentLink(endpoint, StonyGrey.BlueConnect.Verdigris.VerdigrisPeripheral.MaxFrame);
+        var segments = new SegmentLink(endpoint, StonyGrey.BlueConnect.Link.SecurePeripheral.MaxFrame);
         Torann.KeyPair? staticKeyPair = null;
         Torann.HandshakeState? handshake = null;
         Torann.Transport? transport = null;
         byte[]? remoteKey = null;
-        var buffer = new byte[StonyGrey.BlueConnect.Verdigris.VerdigrisPeripheral.MaxFrame + LinkProtocol.TagLength];
+        var buffer = new byte[StonyGrey.BlueConnect.Link.SecurePeripheral.MaxFrame + LinkProtocol.TagLength];
 
         try
         {
@@ -268,9 +268,21 @@ public sealed class SimulatedPeripheral : IPeripheral
 
                     case FrameType.Encrypted when transport is not null:
                         var requestLength = transport.ReadMessage(payload, buffer);
-                        var response = await HandleRequest(buffer[..requestLength], remoteKey, ct).ConfigureAwait(false);
+                        var request = buffer[..requestLength];
+                        var response = await HandleRequest(request, remoteKey, ct).ConfigureAwait(false);
                         var sealedLength = transport.WriteMessage(response, buffer);
                         await segments.Write(FrameType.Bundle(FrameType.Encrypted, buffer.AsSpan(0, sealedLength)), ct).ConfigureAwait(false);
+                        if (Request.Parser.ParseFrom(request).OpCase == Request.OpOneofCase.Close)
+                        {
+                            // The firmware disconnects CLOSE_DELAY_MS
+                            // (gatt_service.c) after it has answered Close.
+                            await Task.Delay(100, ct).ConfigureAwait(false);
+                            _isConnected = false;
+                            StopResponder();
+                            Publish(ConnectionState.Disconnected);
+                            return;
+                        }
+
                         break;
 
                     case FrameType.Plaintext:
@@ -294,19 +306,30 @@ public sealed class SimulatedPeripheral : IPeripheral
         }
     }
 
+    /// <summary>
+    /// Serves one request as the firmware does. The request is decoded with
+    /// link.proto, which gives its id and its link command. A request with no
+    /// link command is an application request, and <see
+    /// cref="HandleApplicationRequest"/> decodes the same bytes with
+    /// application.proto.
+    /// </summary>
     private async Task<byte[]> HandleRequest(byte[] body, byte[]? remoteKey, CancellationToken ct)
     {
         var request = Request.Parser.ParseFrom(body);
         var response = new Response { Id = request.Id, Status = Status.Ok };
 
         // The firmware's authorization table. The slot of the session's key is
-        // its privilege, and a key in no slot may only Pair. Enrollment
+        // its privilege, and a key in no slot may only Register. Enrollment
         // sessions are outside the tiers.
         if (IsEnrollmentKey(remoteKey))
         {
             if (request.OpCase == Request.OpOneofCase.Enroll && request.Enroll.ClientPublicKey.Length == 32)
             {
                 PinLow = request.Enroll.ClientPublicKey.ToByteArray();
+                response.Ack = new AckResponse();
+            }
+            else if (request.OpCase == Request.OpOneofCase.Close)
+            {
                 response.Ack = new AckResponse();
             }
             else
@@ -326,94 +349,31 @@ public sealed class SimulatedPeripheral : IPeripheral
         }
 
         var privilege = PrivilegeOf(remoteKey);
+
+        if (request.OpCase == Request.OpOneofCase.None)
+        {
+            // The id, status and detail, followed by the encoded application
+            // response, are one message.
+            var result = HandleApplicationRequest(body, privilege, response);
+            return [.. response.ToByteArray(), .. result];
+        }
+
         var required = request.OpCase switch
         {
-            Request.OpOneofCase.Pair => (Privilege?)null,
-            Request.OpOneofCase.GetTime or Request.OpOneofCase.Echo or Request.OpOneofCase.GetLed or
-            Request.OpOneofCase.Sqrt or Request.OpOneofCase.Fib or
-            Request.OpOneofCase.Unpair => Privilege.Low,
+            Request.OpOneofCase.RegisterClient or Request.OpOneofCase.Close => (Privilege?)null,
+            Request.OpOneofCase.UnregisterClient => Privilege.Low,
             _ => Privilege.High,
         };
 
-        if (required is not null)
+        if (required is not null && !Permits(privilege, required.Value, response))
         {
-            if (privilege is null)
-            {
-                response.Status = Status.Unauthenticated;
-                response.Detail = "pair with the device first";
-                return response.ToByteArray();
-            }
-
-            if (privilege == Privilege.Low && required == Privilege.High)
-            {
-                response.Status = Status.PermissionDenied;
-                response.Detail = "high privilege required";
-                return response.ToByteArray();
-            }
+            return response.ToByteArray();
         }
 
         switch (request.OpCase)
         {
-            case Request.OpOneofCase.Echo:
-                response.Echo = new EchoResponse { Payload = request.Echo.Payload };
-                break;
-
-            case Request.OpOneofCase.Sqrt when request.Sqrt.Value < 0:
-                response.Status = Status.InvalidArgument;
-                response.Detail = "sqrt of a negative value";
-                break;
-
-            case Request.OpOneofCase.Sqrt:
-                response.Sqrt = new SqrtResponse { Value = Math.Sqrt(request.Sqrt.Value) };
-                break;
-
-            case Request.OpOneofCase.Fib when request.Fib.N > 93:
-                response.Status = Status.OutOfRange;
-                response.Detail = "fib(n) overflows uint64 for n > 93";
-                break;
-
-            case Request.OpOneofCase.Fib:
-                ulong a = 0, b = 1;
-                for (var i = 0u; i < request.Fib.N; i++)
-                {
-                    (a, b) = (b, a + b);
-                }
-
-                response.Fib = new FibResponse { Value = a };
-                break;
-
-            case Request.OpOneofCase.GetTime:
-                response.Time = new TimeResponse
-                {
-                    UnixMillis = _simTimeOffsetMs == 0 ? 0 : _simTimeOffsetMs + Environment.TickCount64,
-                };
-                break;
-
-            case Request.OpOneofCase.SetSerialNumber:
-                _simName = $"Verdigris {request.SetSerialNumber.SerialNumber}";
-                response.Name = new NameResponse { Name = _simName };
-                break;
-
-            case Request.OpOneofCase.GetSerialNumber:
-                response.Name = new NameResponse { Name = _simName ?? Advertisement.LocalName };
-                break;
-
-            case Request.OpOneofCase.GetLed:
-                response.Led = new LedResponse { On = _simLed };
-                break;
-
-            case Request.OpOneofCase.SetLed:
-                _simLed = request.SetLed.On;
-                response.Led = new LedResponse { On = _simLed };
-                break;
-
-            case Request.OpOneofCase.SetTime:
-                _simTimeOffsetMs = request.SetTime.UnixMillis - Environment.TickCount64;
-                response.Time = new TimeResponse { UnixMillis = request.SetTime.UnixMillis };
-                break;
-
-            case Request.OpOneofCase.Pair when remoteKey is not null:
-                var high = request.Pair.Privilege == Privilege.High;
+            case Request.OpOneofCase.RegisterClient when remoteKey is not null:
+                var high = request.RegisterClient.Privilege == Privilege.High;
                 // Matching button is the possession proof (sim auto-confirms).
 
                 // The "button press": a moment of human latency, then confirm.
@@ -430,12 +390,12 @@ public sealed class SimulatedPeripheral : IPeripheral
                 response.Ack = new AckResponse();
                 break;
 
-            case Request.OpOneofCase.Pair:
+            case Request.OpOneofCase.RegisterClient:
                 response.Status = Status.Unauthenticated;
-                response.Detail = "pairing requires a secure session";
+                response.Detail = "registration requires a secure session";
                 break;
 
-            case Request.OpOneofCase.Unpair:
+            case Request.OpOneofCase.UnregisterClient:
                 // Clears the caller's own slot only.
                 if (privilege == Privilege.High)
                 {
@@ -449,6 +409,10 @@ public sealed class SimulatedPeripheral : IPeripheral
                 response.Ack = new AckResponse();
                 break;
 
+            case Request.OpOneofCase.Close:
+                response.Ack = new AckResponse();
+                break;
+
             default:
                 response.Status = Status.UnknownOp;
                 response.Detail = "unknown op";
@@ -456,6 +420,82 @@ public sealed class SimulatedPeripheral : IPeripheral
         }
 
         return response.ToByteArray();
+    }
+
+    /// <summary>
+    /// Runs the application command in <paramref name="body"/> and returns the
+    /// encoded application response. A command that is refused sets the status
+    /// and detail of <paramref name="response"/> and returns no bytes.
+    /// </summary>
+    private byte[] HandleApplicationRequest(byte[] body, Privilege? privilege, Response response)
+    {
+        var request = Commands.Request.Parser.ParseFrom(body);
+        var result = new Commands.Response();
+
+        var required = request.OpCase switch
+        {
+            Commands.Request.OpOneofCase.GetTemperature => Privilege.Low,
+            _ => Privilege.High,
+        };
+
+        if (request.OpCase == Commands.Request.OpOneofCase.None)
+        {
+            response.Status = Status.UnknownOp;
+            response.Detail = "unknown op";
+            return [];
+        }
+
+        if (!Permits(privilege, required, response))
+        {
+            return [];
+        }
+
+        switch (request.OpCase)
+        {
+            case Commands.Request.OpOneofCase.GetTemperature:
+                result.Temperature = new Commands.TemperatureResponse { Celsius = 21.5 };
+                break;
+
+            case Commands.Request.OpOneofCase.GetAdvertisingInterval:
+                result.AdvertisingInterval = new Commands.AdvertisingIntervalResponse { IntervalMs = _simAdvertisingIntervalMs };
+                break;
+
+            case Commands.Request.OpOneofCase.SetAdvertisingInterval when request.SetAdvertisingInterval.IntervalMs is < 20 or > 2000:
+                response.Status = Status.OutOfRange;
+                response.Detail = "interval_ms must be from 20 to 2000";
+                return [];
+
+            case Commands.Request.OpOneofCase.SetAdvertisingInterval:
+                _simAdvertisingIntervalMs = request.SetAdvertisingInterval.IntervalMs;
+                result.AdvertisingInterval = new Commands.AdvertisingIntervalResponse { IntervalMs = _simAdvertisingIntervalMs };
+                break;
+        }
+
+        return result.ToByteArray();
+    }
+
+    /// <summary>
+    /// True when a session of <paramref name="privilege"/> may run a command
+    /// that needs <paramref name="required"/>. Otherwise it sets the status and
+    /// detail the firmware returns.
+    /// </summary>
+    private static bool Permits(Privilege? privilege, Privilege required, Response response)
+    {
+        if (privilege is null)
+        {
+            response.Status = Status.Unauthenticated;
+            response.Detail = "register with the device first";
+            return false;
+        }
+
+        if (privilege == Privilege.Low && required == Privilege.High)
+        {
+            response.Status = Status.PermissionDenied;
+            response.Detail = "high privilege required";
+            return false;
+        }
+
+        return true;
     }
 
     private void StopResponder()

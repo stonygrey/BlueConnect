@@ -23,12 +23,12 @@ final class AdvertisingIdentityTests: XCTestCase {
         return data
     }
 
-    private func pairingKey() throws -> Data {
+    private func registrationKey() throws -> Data {
         try XCTUnwrap(AdvertisingIdentity.deriveKey(identity: try .generate(), peerPublicKey: try LinkIdentity.generate().publicKey))
     }
 
     /// The client and the device derive the same key from opposite halves of
-    /// the pairing.
+    /// the registration.
     func testDeriveKeyFromEitherSideIsTheSameKey() throws {
         let client = try LinkIdentity.generate()
         let device = try LinkIdentity.generate()
@@ -56,13 +56,13 @@ final class AdvertisingIdentityTests: XCTestCase {
 
     /// A token is recognized in its own slot only.
     func testATokenInTheLowSlotMatchesLowAndNotHigh() throws {
-        let key = try pairingKey()
+        let key = try registrationKey()
         let tokens = AdvertisingIdentity.createToken(key: key, nonce: nonce) + Data((0..<tokenLength).map { _ in UInt8.random(in: 0...255) })
         XCTAssertTrue(IdentityKey(deviceId: "", slot: 0, key: key).matches(tokens))
         XCTAssertFalse(IdentityKey(deviceId: "", slot: 1, key: key).matches(tokens))
     }
 
-    func testATokenFromAnotherPairingDoesNotMatch() throws {
+    func testATokenFromAnotherRegistrationDoesNotMatch() throws {
         let device = try LinkIdentity.generate()
         let key = try XCTUnwrap(AdvertisingIdentity.deriveKey(identity: try .generate(), peerPublicKey: device.publicKey))
         let otherKey = try XCTUnwrap(AdvertisingIdentity.deriveKey(identity: try .generate(), peerPublicKey: device.publicKey))
@@ -71,11 +71,11 @@ final class AdvertisingIdentityTests: XCTestCase {
     }
 
     func testAnAdvertisementWithoutTokensMatchesNothing() throws {
-        XCTAssertFalse(IdentityKey(deviceId: "", slot: 0, key: try pairingKey()).matches(Data()))
+        XCTAssertFalse(IdentityKey(deviceId: "", slot: 0, key: try registrationKey()).matches(Data()))
     }
 
     func testParseOfAVersionOnePayloadYieldsTheStatusAndBothTokens() throws {
-        var payload = Data([BlueConnectConstants.highPrivilegePairedFlag, BlueConnectConstants.advertisementFormatVersion])
+        var payload = Data([BlueConnectConstants.highPrivilegeRegisteredFlag, BlueConnectConstants.advertisementFormatVersion])
         payload.append(contentsOf: (2..<(2 + 2 * tokenLength)).map { UInt8($0) })
         let state = try XCTUnwrap(AdvertisedState.parse(payload))
         XCTAssertTrue(state.isSecured)
@@ -88,6 +88,33 @@ final class AdvertisingIdentityTests: XCTestCase {
         XCTAssertFalse(state.isSecured)
         XCTAssertTrue(state.identityTokens.isEmpty)
         XCTAssertNil(AdvertisedState.parse(Data()))
+    }
+
+    /// The model code is bits 7 to 5 of the status byte, and the registration state
+    /// is bits 0 and 1. Each is read without regard to the other.
+    func testParseReadsTheModelCodeWithEachSlotState() throws {
+        let cases: [(status: UInt8, model: Int, secured: Bool)] = [
+            (0x00, 0, false), (0x01, 0, true), (0x02, 0, true), (0x03, 0, true),
+            (0x20, 1, false), (0x41, 2, true), (0x62, 3, true), (0xE3, 7, true),
+        ]
+        for (status, model, secured) in cases {
+            let state = try XCTUnwrap(AdvertisedState.parse(Data([status, BlueConnectConstants.advertisementFormatVersion])))
+            XCTAssertEqual(state.model, model, "status \(status)")
+            XCTAssertEqual(state.isSecured, secured, "status \(status)")
+        }
+    }
+
+    /// Bits 4 to 2 of the status byte are reserved. They change neither the
+    /// model code nor the registration state.
+    func testParseIgnoresTheReservedStatusBits() throws {
+        let cases: [(status: UInt8, model: Int, secured: Bool)] = [
+            (0x1C, 0, false), (0x5D, 2, true), (0x7C, 3, false),
+        ]
+        for (status, model, secured) in cases {
+            let state = try XCTUnwrap(AdvertisedState.parse(Data([status, BlueConnectConstants.advertisementFormatVersion])))
+            XCTAssertEqual(state.model, model, "status \(status)")
+            XCTAssertEqual(state.isSecured, secured, "status \(status)")
+        }
     }
 
     /// The device id depends only on the device's public key, so every tier

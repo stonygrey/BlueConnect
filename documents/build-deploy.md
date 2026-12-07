@@ -40,9 +40,9 @@ nrfutil sdk-manager install v3.4.0
 ```
 
 Flashing from WSL needs the kit's J-Link attached with `usbipd`. If that
-fails, copy `firmware/noise/build/noise/zephyr/zephyr.hex` onto the
+fails, copy `firmware/noise/build-nrf54l15dk/noise/zephyr/zephyr.hex` onto the
 kit's `JLINK` drive from Windows. That method erases the whole chip, so
-the pairings and keys are lost. `west flash` keeps them.
+the registrations and keys are lost. `west flash` keeps them.
 
 ## Build and flash
 
@@ -54,15 +54,23 @@ lib/flash-firmware --pristine         # after Kconfig or prj.conf changes
 The default board is the
 [nRF54L15-DK](https://www.digikey.com/en/products/detail/nordic-semiconductor-asa/NRF54L15-DK/25601516)
 (`nrf54l15dk/nrf54l15/cpuapp`). `BOARD=nrf52840dk/nrf52840` selects the
-nRF52840-DK. Pass `--pristine` when switching kits. `SNR=<serial>`
-selects a J-Link when more than one is attached.
+nRF52840-DK. `BOARD=nrf7002dk/nrf5340/cpuapp` selects the nRF7002 DK. Its
+build has a third image, Nordic's `ipc_radio`, which is the Bluetooth
+controller on the nRF5340's network core. The nRF7002 Wi-Fi chip is not
+used and is left without power.
+
+Each board has its own build directory, named after the first part of
+`BOARD` (e.g. `firmware/noise/build-nrf54l15dk`). `SNR=<serial>` selects a J-Link when more than one is
+attached. With `SNR` set, `lib/flash-firmware` stops before it builds if
+that kit is not the board `BOARD` names.
 
 ## Firmware signing and update
 
 The build has two images: MCUboot, and the firmware signed for it.
-`lib/build-firmware` creates the Ed25519 signing key
-`lib/firmware-signing.key` at the first build. The file is a credential
-and is not committed. Every kit that should accept the same updates
+`lib/build-firmware`, `lib/build-update-image`, and
+`lib/provision-signing-key` each create the Ed25519 signing key
+`lib/firmware-signing.key` when it does not exist, and print a line that
+says so. The file is a credential and is not committed. Every kit that should accept the same updates
 needs firmware signed with the same key.
 
 The nRF54L15 keeps the public half of the key in its Key Management
@@ -73,8 +81,9 @@ lib/provision-signing-key
 ```
 
 The key is written locked. Replacing it needs a full chip erase
-(`nrfutil device recover`), which also removes the pairings and keys.
-The nRF52840 needs no such step.
+(`nrfutil device recover`), which also removes the registrations and keys.
+The nRF52840 and the nRF5340 need no such step, because their MCUboot
+image contains the public key.
 
 `firmware/noise/VERSION` is the version `lib/flash-firmware` writes.
 MCUboot installs an update only if its version is higher than the
@@ -85,22 +94,9 @@ of its own:
 lib/build-update-image 1.0.1          # prints the path of the image
 ```
 
-The image is the file a client's firmware update card takes. `lib/flash-firmware`
+A client sends this image as a firmware update. `lib/flash-firmware`
 writes over J-Link and is not subject to the version check, so the same
 update image can be sent again after each flash.
-
-## Buttons and LEDs
-
-Numbers in the apps and in these documents follow the nRF54L15-DK
-silkscreen. The nRF52840-DK prints the same controls one higher.
-
-| Control | Action |
-|---|---|
-| Button 2, short press | Confirms a low pairing and starts pairing mode for 60 s. |
-| Button 3, short press | Confirms a high pairing and starts pairing mode for 60 s. |
-| Button 3, held 5 s | Clears both slots. |
-| Buttons 2 and 3, held 5 s | Factory wipe. LED2 and LED3 flash three times. |
-| LED0 | Flashes while pairing mode lasts. |
 
 ## Cryptography
 
@@ -115,9 +111,9 @@ kit in hand.
 
 | Command | Action |
 |---|---|
-| `info` | Shows the identity, pairing state, and session state. |
-| `confirm` | Confirms a waiting pairing, as the button does. |
-| `pairmode` | Advertises the serial number for 60 s. |
+| `info` | Shows the identity, registration state, and session state. |
+| `confirm` | Confirms a waiting registration, as the button does. |
+| `registermode` | Advertises the serial number for 60 s. |
 | `clear` | Clears the pin slots. |
 | `wipe` | Factory wipe. |
 | `noise-provision low\|high` | Provisions and locks a slot and prints the credential QR. |

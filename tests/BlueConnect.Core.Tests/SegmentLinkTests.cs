@@ -19,23 +19,23 @@ public sealed class SegmentLinkTests
     public async Task Round_trip_at_default_mtu(int length)
     {
         var payload = Payload(length);
-        Assert.Equal(payload, await Echo(payload, mtu: 20));
+        Assert.Equal(payload, await RoundTrip(payload, mtu: 20));
     }
 
     [Fact]
     public async Task Round_trip_exactly_one_segment()
-        => Assert.Equal(Payload(19), await Echo(Payload(19), mtu: 20));
+        => Assert.Equal(Payload(19), await RoundTrip(Payload(19), mtu: 20));
 
     [Fact]
     public async Task Round_trip_one_byte_into_a_second_segment()
-        => Assert.Equal(Payload(20), await Echo(Payload(20), mtu: 20));
+        => Assert.Equal(Payload(20), await RoundTrip(Payload(20), mtu: 20));
 
     [Fact]
     public async Task Round_trip_wraps_seq_modulo_16()
     {
         // 17 segments at P=20 (cap 19) forces seq to wrap.
         var payload = Payload(17 * 19);
-        Assert.Equal(payload, await Echo(payload, mtu: 20));
+        Assert.Equal(payload, await RoundTrip(payload, mtu: 20));
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public sealed class SegmentLinkTests
         return bytes;
     }
 
-    private static async Task<byte[]> Echo(byte[] payload, int mtu)
+    private static async Task<byte[]> RoundTrip(byte[] payload, int mtu)
     {
         var (a, b) = LoopbackPipe.Pair(mtu);
         using var send = new SegmentLink(a, Cap);

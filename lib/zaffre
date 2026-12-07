@@ -1,5 +1,32 @@
 #!/bin/bash
-# Launch the local Mac Catalyst build.
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+# Builds and runs zaffre, the command-line form of the Zaffre app (tools/Zaffre.Cli),
+# on a Mac. lib/zaffre.ps1 does the same on Windows.
+#
+# The program is an application bundle, because macOS gives Bluetooth only to
+# a bundle whose Info.plist has a usage description. The terminal the script
+# runs in needs the Bluetooth permission.
+#
+# The tool keeps its own keys and registrations in
+# ~/Library/Application Support/zaffre-cli/store.json. That file is a credential.
+#
+# Usage: lib/zaffre <command> [options]
+#   lib/zaffre --help                     lists the commands
+#   lib/zaffre scan
+#   lib/zaffre register --device "Verdigris 2365"
+#   lib/zaffre get-temperature
+#   lib/zaffre shell --file commands.txt
+#   lib/zaffre run script.js
+#   lib/zaffre update firmware/noise/build-update-nrf54l15dk/verdigris-nrf54l15dk-2.1.0.signed.bin
+#   lib/zaffre mcumgr os tasks
+#   lib/zaffre get-temperature --trace all   prints the link traffic
 set -euo pipefail
-cd "$(dirname "$0")/.."
-open clients/maui/Zaffre/bin/Debug/net11.0-maccatalyst/maccatalyst-arm64/Zaffre.app
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+if ! OUTPUT=$(dotnet build "$ROOT/tools/Zaffre.Cli/Zaffre.Cli.csproj" -f net11.0-macos --nologo -v quiet 2>&1); then
+  echo "$OUTPUT" >&2
+  exit 1
+fi
+
+exec "$ROOT/tools/Zaffre.Cli/bin/Debug/net11.0-macos/osx-arm64/zaffre.app/Contents/MacOS/zaffre" "$@"

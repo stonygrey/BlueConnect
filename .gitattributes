@@ -4,5 +4,5 @@ lib/build-firmware text eol=lf
 lib/clean-build text eol=lf
 lib/device text eol=lf
 lib/flash-firmware text eol=lf
-lib/smalt text eol=lf
-lib/zaffre.app text eol=lf
+lib/zaffre text eol=lf
+lib/zaffre.maui text eol=lf

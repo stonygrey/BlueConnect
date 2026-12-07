@@ -2,9 +2,9 @@
 
 @inherits ReactiveComponentBase<UpdateViewModel>
 
-@* The firmware update card of the Tools page: the version the device runs, the
+@* The firmware update card of the Firmware page: the version the device runs, the
    image file to send, and the update's progress. The device accepts an update
-   only on a high privilege session, so the buttons need a high pairing. *@
+   only on a high privilege session, so the buttons need a high registration. *@
 
 <MudPaper Elevation="1" Class="pa-3">
     <MudStack Spacing="2">
@@ -44,9 +44,9 @@
             <MudText>@ViewModel!.State.Status</MudText>
         }
 
-        @if (!ViewModel!.IsPairedHigh)
+        @if (!ViewModel!.IsRegisteredHigh)
         {
-            <MudText Typo="Typo.caption">An update needs a high privilege pairing with the device.</MudText>
+            <MudText Typo="Typo.caption">An update needs a high privilege registration with the device.</MudText>
         }
     </MudStack>
 </MudPaper>

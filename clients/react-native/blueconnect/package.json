@@ -2,7 +2,7 @@
   "name": "@stonygrey/blueconnect",
   "version": "0.1.0",
   "private": true,
-  "description": "The TypeScript client library for Verdigris devices: segments, frames, the Noise link over Torann, Verdigris commands, and the react-native-ble-plx backend.",
+  "description": "The TypeScript client library for BlueConnect devices: segments, frames, the Noise link over Torann, link commands, and the react-native-ble-plx backend.",
   "license": "MIT",
   "main": "src/index.ts",
   "types": "src/index.ts",

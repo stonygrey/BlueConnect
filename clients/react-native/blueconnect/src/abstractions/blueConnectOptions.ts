@@ -1,16 +1,23 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+import { ProductConstants } from './productConstants';
+
 /** Values shared with the firmware. */
 export const BlueConnectConstants = {
   scannerExpirationMs: 60_000,
-  verdigrisServiceUuid: '2B200001-465F-4625-94D8-37EC5C99BFB3',
-  verdigrisRxCharacteristicUuid: '2B200002-465F-4625-94D8-37EC5C99BFB3',
-  verdigrisTxCharacteristicUuid: '2B200003-465F-4625-94D8-37EC5C99BFB3',
-  manufacturerCompanyId: 0xffff,
-  lowPrivilegePairedFlag: 0x01,
-  highPrivilegePairedFlag: 0x02,
+  linkServiceUuid: ProductConstants.serviceUuid,
+  linkRxCharacteristicUuid: ProductConstants.rxCharacteristicUuid,
+  linkTxCharacteristicUuid: ProductConstants.txCharacteristicUuid,
+  manufacturerCompanyId: ProductConstants.manufacturerCompanyId,
+  lowPrivilegeRegisteredFlag: 0x01,
+  highPrivilegeRegisteredFlag: 0x02,
   securedStatusMask: 0x03,
+  /**
+   * The model code is bits 7 to 5 of the status byte: the byte shifted right
+   * by this count. Bits 4 to 2 are reserved.
+   */
+  modelStatusShift: 5,
   /**
    * The format version of the manufacturer data, the byte after the status
    * byte. Version 1 is followed by two identity tokens, low slot then high.
@@ -22,14 +29,14 @@ export const BlueConnectConstants = {
   identityTokenLength: 8,
   /**
    * Shown for a device that advertises no name. The firmware advertises its
-   * serial number only while it is in pairing mode.
+   * serial number only while it is in registration mode.
    */
-  anonymousDeviceName: 'Verdigris',
+  anonymousDeviceName: ProductConstants.deviceName,
 } as const;
 
 /**
- * The name shown for a device: "Verdigris NNNN" when it advertises its serial
- * number NNNN as its local name, and "Verdigris" when it advertises none. The
+ * The name shown for a device: "<name> NNNN" when it advertises its serial
+ * number NNNN as its local name, and "<name>" when it advertises none. The
  * firmware sends only the digits, to save advertising bytes.
  */
 export function displayName(advertisedName: string | null | undefined): string {
@@ -50,11 +57,19 @@ export interface BlueConnectOptions {
   readonly retryOnlyWhileAdvertising: boolean;
   readonly minCycleDelayMs: number;
   readonly maxCycleDelayMs: number;
-  readonly isEchoVerificationEnabled: boolean;
   readonly serviceUuid: string;
   readonly rxCharacteristicUuid: string;
   readonly txCharacteristicUuid: string;
   readonly manufacturerCompanyId: number;
+  /**
+   * When true, a link logs each request and response as plaintext, in a
+   * `_BLE_IO plain` line beside the `message` line that holds the same bytes
+   * encrypted. It is true in `defaultOptions` but may be disabled if necessary.
+   * A log then holds everything the commands carried, so a product whose
+   * commands carry secrets sets it to false. `SecurePeripheral` reads the value
+   * when it is constructed, so a session keeps the setting it was created with.
+   */
+  readonly logPlaintext: boolean;
 }
 
 export const defaultOptions: BlueConnectOptions = {
@@ -64,9 +79,9 @@ export const defaultOptions: BlueConnectOptions = {
   retryOnlyWhileAdvertising: true,
   minCycleDelayMs: 1_000,
   maxCycleDelayMs: 5_000,
-  isEchoVerificationEnabled: true,
-  serviceUuid: BlueConnectConstants.verdigrisServiceUuid,
-  rxCharacteristicUuid: BlueConnectConstants.verdigrisRxCharacteristicUuid,
-  txCharacteristicUuid: BlueConnectConstants.verdigrisTxCharacteristicUuid,
+  serviceUuid: BlueConnectConstants.linkServiceUuid,
+  rxCharacteristicUuid: BlueConnectConstants.linkRxCharacteristicUuid,
+  txCharacteristicUuid: BlueConnectConstants.linkTxCharacteristicUuid,
   manufacturerCompanyId: BlueConnectConstants.manufacturerCompanyId,
+  logPlaintext: true,
 };

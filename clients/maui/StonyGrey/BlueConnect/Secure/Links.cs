@@ -72,13 +72,20 @@ public class SecureLink : ILink
     private readonly LinkSecurity _security;
     private readonly bool _initiator;
     private readonly ILogger _logger;
+    private readonly bool _logPlaintext;
     private Torann.Transport? _transport;
     private bool _disposed;
 
     /// <summary>The peer's proven static key; available once the handshake has completed.</summary>
     public byte[]? RemoteStaticKey { get; private set; }
 
-    public SecureLink(IPeripheral peripheral, int maxFrame, LinkSecurity security, bool initiator, ILogger logger)
+    /// <summary>
+    /// With <paramref name="logPlaintext"/> set, <see cref="Send"/> logs each
+    /// message before it is sealed and <see cref="Receive"/> logs each one
+    /// after it is opened, as <see cref="IoLog.Plain"/> lines. A handshake
+    /// message passes through neither method and has no plaintext line.
+    /// </summary>
+    public SecureLink(IPeripheral peripheral, int maxFrame, LinkSecurity security, bool initiator, ILogger logger, bool logPlaintext = false)
     {
         ArgumentNullException.ThrowIfNull(security);
         ArgumentNullException.ThrowIfNull(logger);
@@ -87,6 +94,7 @@ public class SecureLink : ILink
         _security = security;
         _initiator = initiator;
         _logger = logger;
+        _logPlaintext = logPlaintext;
     }
 
     public bool IsEstablished => _transport != null;
@@ -203,6 +211,11 @@ public class SecureLink : ILink
     public async Task Send(ReadOnlyMemory<byte> message, CancellationToken cancellationToken)
     {
         await Establish(cancellationToken).ConfigureAwait(false);
+        if (_logPlaintext)
+        {
+            _logger.Here().LogInformation("{Line}", IoLog.Plain("write", message.Span));
+        }
+
         var sealedBuffer = new byte[message.Length + LinkProtocol.TagLength];
         var sealedLength = _transport!.WriteMessage(message.Span, sealedBuffer);
         await WriteTyped(FrameType.Encrypted, sealedBuffer.AsMemory(0, sealedLength), cancellationToken).ConfigureAwait(false);
@@ -225,6 +238,11 @@ public class SecureLink : ILink
                 catch (Exception ex) when (ex is CryptographicException or ArgumentException)
                 {
                     throw new LinkSecurityException("AEAD authentication failed; the frame was forged, corrupted, or replayed.", ex);
+                }
+
+                if (_logPlaintext)
+                {
+                    _logger.Here().LogInformation("{Line}", IoLog.Plain("read", plaintext.AsSpan(0, length)));
                 }
 
                 return plaintext[..length];
@@ -264,7 +282,7 @@ public class SecureLink : ILink
 
         if (_security.PinnedPeerKey is { } pin && !remoteStatic.AsSpan().SequenceEqual(pin))
         {
-            throw new LinkSecurityException("Peer's static key does not match the paired key.");
+            throw new LinkSecurityException("Peer's static key does not match the registered key.");
         }
     }
 

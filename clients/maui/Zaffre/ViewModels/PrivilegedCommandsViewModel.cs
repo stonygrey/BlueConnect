@@ -1,11 +1,11 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using System.Reactive;
 using System.Reactive.Disposables.Fluent;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
-using System.Text;
 
 using Microsoft.Extensions.Logging;
 
@@ -14,12 +14,13 @@ using ReactiveUI.Reactive;
 using StonyGrey.BlueConnect.Abstractions;
 using StonyGrey.BlueConnect.Secure;
 
+using Zaffre.Protocol;
 using Zaffre.Services.Abstractions;
 
 namespace Zaffre.ViewModels;
 
 /// <summary>
-/// Commands issued under one pairing role. The Low and High pages share this
+/// Commands issued under one registration role. The Low and High pages share this
 /// view model. The device decides what each role may do, and a refused command
 /// shows the device's PERMISSION_DENIED answer.
 /// </summary>
@@ -30,26 +31,24 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
     private readonly SelectedDevice _selectedDevice;
     private readonly ILogger _logger;
     private readonly ObservableAsPropertyHelper<bool> _canRun;
-    private readonly ObservableAsPropertyHelper<bool> _isPaired;
+    private readonly ObservableAsPropertyHelper<bool> _isRegistered;
     private readonly ObservableAsPropertyHelper<CredentialOrigin> _credentialOrigin;
-    private readonly ObservableAsPropertyHelper<string> _pairingStatus;
+    private readonly ObservableAsPropertyHelper<string> _registrationStatus;
     private readonly ObservableAsPropertyHelper<string> _deviceName;
 
-    private string _echoInput = "Hello, Verdigris!";
     private string _provisionInput = string.Empty;
     private readonly IToasts _toasts;
     private readonly IQrScanService _qrScanService;
-    private bool? _ledOn;
-    private string _serialInput = RandomSerial();
-    private string _pairResult = string.Empty;
-    private string _pairPrompt = string.Empty;
+    private string _intervalInput = "100";
+    private string _registerResult = string.Empty;
+    private string _registerPrompt = string.Empty;
     private bool _isBusy;
 
-    /// <summary>How long the device waits for its button after a Pair request.</summary>
-    private const int PairWindowSeconds = 30;
+    /// <summary>How long the device waits for its button after a Register request.</summary>
+    private const int RegistrationWindowSeconds = 30;
 
     protected PrivilegedCommandsViewModel(
-        PairingRole role,
+        RegistrationRole role,
         ICommandService commandService,
         IDiagnosticsService diagnosticsService,
         INoiseCredentialService noiseCredentialService,
@@ -66,7 +65,7 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
         _selectedDevice = selectedDevice;
         _logger = logger;
 
-        // Loads persisted pairing state into the service's stream.
+        // Loads persisted registration state into the service's stream.
         _ = _noiseCredentialService.InitializeAsync();
 
         var loopIdle = diagnosticsService
@@ -75,7 +74,7 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
 
         var selectedState = _selectedDevice.WhenAnyValue(x => x.State);
 
-        // This page's pairing with the selected device.
+        // This page's registration with the selected device.
         var roleState = _noiseCredentialService
             .CombineLatest(selectedState, (credentials, selected) => credentials.For(selected.Id, role));
 
@@ -97,9 +96,9 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
             .ToProperty(this, x => x.DeviceName, _selectedDevice.State.Name ?? string.Empty)
             .DisposeWith(Disposables);
 
-        _isPaired = roleState
-            .Select(p => p.IsPaired)
-            .ToProperty(this, x => x.IsPaired)
+        _isRegistered = roleState
+            .Select(p => p.IsRegistered)
+            .ToProperty(this, x => x.IsRegistered)
             .DisposeWith(Disposables);
 
         _credentialOrigin = roleState
@@ -107,65 +106,67 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
             .ToProperty(this, x => x.CredentialOrigin)
             .DisposeWith(Disposables);
 
-        _pairingStatus = roleState
-            .Select(p => p.IsPaired
+        _registrationStatus = roleState
+            .Select(p => p.IsRegistered
                 ? "Sessions with this device are encrypted and authenticated."
-                : $"Not paired ({RoleName(role)}). Pair to run this page's commands")
-            .ToProperty(this, x => x.PairingStatus)
+                : $"Not registered ({RoleName(role)}). Register to run this page's commands")
+            .ToProperty(this, x => x.RegistrationStatus)
             .DisposeWith(Disposables);
 
-        // The status line is the single source of truth for pairing state; the
+        // The status line is the single source of truth for registration state; the
         // transient line below it must never contradict it.
         roleState
-            .Select(p => p.IsPaired)
+            .Select(p => p.IsRegistered)
             .DistinctUntilChanged()
             .Skip(1)
-            .Subscribe(_ => PairResult = string.Empty)
+            .Subscribe(_ => RegisterResult = string.Empty)
             .DisposeWith(Disposables);
 
-        EchoCommand = ReactiveCommand.CreateFromTask(RunEcho, canRun).DisposeWith(Disposables);
-        GetLedCommand = ReactiveCommand.CreateFromTask(RunGetLed, canRun).DisposeWith(Disposables);
-        SetLedCommand = ReactiveCommand.CreateFromTask<bool>(RunSetLed, canRun).DisposeWith(Disposables);
-        GetSerialNumberCommand = ReactiveCommand.CreateFromTask(RunGetSerialNumber, canRun).DisposeWith(Disposables);
-        SetSerialNumberCommand = ReactiveCommand.CreateFromTask(RunSetSerialNumber, canRun).DisposeWith(Disposables);
-        PairCommand = ReactiveCommand.CreateFromTask(RunPair, canRun).DisposeWith(Disposables);
+        GetTemperatureCommand = ReactiveCommand.CreateFromTask(RunGetTemperature, canRun).DisposeWith(Disposables);
+        GetAdvertisingIntervalCommand = ReactiveCommand.CreateFromTask(RunGetAdvertisingInterval, canRun).DisposeWith(Disposables);
+        SetAdvertisingIntervalCommand = ReactiveCommand.CreateFromTask(RunSetAdvertisingInterval, canRun).DisposeWith(Disposables);
+        RegisterCommand = ReactiveCommand.CreateFromTask(RunRegister, canRun).DisposeWith(Disposables);
         ScanProvisionedCommand = ReactiveCommand.CreateFromTask(RunScanProvisioned, canRun).DisposeWith(Disposables);
         SaveProvisionedCommand = ReactiveCommand.CreateFromTask(RunSaveProvisioned, canRun).DisposeWith(Disposables);
-        UnpairCommand = ReactiveCommand.CreateFromTask(RunUnpair, canRun).DisposeWith(Disposables);
+        UnregisterCommand = ReactiveCommand.CreateFromTask(RunUnregister, canRun).DisposeWith(Disposables);
     }
 
-    public PairingRole Role { get; }
+    public RegistrationRole Role { get; }
 
     /// <summary>True on the high-privilege page: the write commands are shown.</summary>
-    public bool ShowWriteCommands => Role == PairingRole.High;
+    public bool ShowWriteCommands => Role == RegistrationRole.High;
 
-    public string RoleTitle => Role == PairingRole.High ? "High privilege" : "Low privilege";
+    public string RoleTitle => Role == RegistrationRole.High ? "High privilege" : "Low privilege";
 
-    /// <summary>Which DK button confirms this page's pairing ceremony.</summary>
-    public string ConfirmButton => Role == PairingRole.High ? "Button 3" : "Button 2";
+    /// <summary>
+    /// The button that confirms this page's registration, by its position. See
+    /// <see cref="DeviceModels.ConfirmButton"/>.
+    /// </summary>
+    public string ConfirmButton => DeviceModels.ConfirmButton(Role);
+
+    /// <summary>The sentence under the Register button, which names the device and the confirming button.</summary>
+    public string RegisterHint => $"Registers with {DeviceName}. {char.ToUpperInvariant(ConfirmButton[0])}{ConfirmButton[1..]} on the device confirms.";
 
     public bool CanRun => _canRun.Value;
 
     public bool IsBusy { get => _isBusy; private set => this.RaiseAndSetIfChanged(ref _isBusy, value); }
 
-    public bool IsPaired => _isPaired.Value;
+    public bool IsRegistered => _isRegistered.Value;
 
-    /// <summary>How the role's credential was obtained; meaningful only while <see cref="IsPaired"/>.</summary>
+    /// <summary>How the role's credential was obtained; meaningful only while <see cref="IsRegistered"/>.</summary>
     public CredentialOrigin CredentialOrigin => _credentialOrigin.Value;
 
     public string DeviceName => _deviceName.Value;
 
-    public string PairingStatus => _pairingStatus.Value;
+    public string RegistrationStatus => _registrationStatus.Value;
 
-    public string PairResult { get => _pairResult; private set => this.RaiseAndSetIfChanged(ref _pairResult, value); }
+    public string RegisterResult { get => _registerResult; private set => this.RaiseAndSetIfChanged(ref _registerResult, value); }
 
     /// <summary>
-    /// What the user has to do on the device to finish a pairing. Set only
+    /// What the user has to do on the device to finish a registration. Set only
     /// while the device is waiting for its button.
     /// </summary>
-    public string PairPrompt { get => _pairPrompt; private set => this.RaiseAndSetIfChanged(ref _pairPrompt, value); }
-
-    public string EchoInput { get => _echoInput; set => this.RaiseAndSetIfChanged(ref _echoInput, value); }
+    public string RegisterPrompt { get => _registerPrompt; private set => this.RaiseAndSetIfChanged(ref _registerPrompt, value); }
 
     /// <summary>Pasted SGNK1 payload for the USB-provisioned Noise credential path.</summary>
     public string ProvisionInput { get => _provisionInput; set => this.RaiseAndSetIfChanged(ref _provisionInput, value); }
@@ -175,86 +176,61 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
     /// <summary>Transient text every command's result line shows while the command runs.</summary>
     public const string WorkingText = "Working…";
 
-    /// <summary>Last known state of the board's LED 1; null until read or set this session.</summary>
-    public bool? LedOn { get => _ledOn; private set => this.RaiseAndSetIfChanged(ref _ledOn, value); }
-
     /// <summary>
-    /// The serial number the next Write sends. Seeded with a random non-zero
-    /// value at startup and again after every successful write.
+    /// The advertising interval in milliseconds that the next Write sends. A
+    /// Read or a Write replaces it with the interval the device returned.
     /// </summary>
-    public string SerialInput { get => _serialInput; set => this.RaiseAndSetIfChanged(ref _serialInput, value); }
+    public string IntervalInput { get => _intervalInput; set => this.RaiseAndSetIfChanged(ref _intervalInput, value); }
 
+    public ReactiveCommand<Unit, Unit> GetTemperatureCommand { get; }
 
-    public ReactiveCommand<Unit, Unit> EchoCommand { get; }
+    public ReactiveCommand<Unit, Unit> GetAdvertisingIntervalCommand { get; }
 
-    public ReactiveCommand<Unit, Unit> GetLedCommand { get; }
+    public ReactiveCommand<Unit, Unit> SetAdvertisingIntervalCommand { get; }
 
-    public ReactiveCommand<bool, Unit> SetLedCommand { get; }
-
-    public ReactiveCommand<Unit, Unit> GetSerialNumberCommand { get; }
-
-    public ReactiveCommand<Unit, Unit> SetSerialNumberCommand { get; }
-
-    public ReactiveCommand<Unit, Unit> PairCommand { get; }
+    public ReactiveCommand<Unit, Unit> RegisterCommand { get; }
 
     public ReactiveCommand<Unit, Unit> ScanProvisionedCommand { get; }
 
     public ReactiveCommand<Unit, Unit> SaveProvisionedCommand { get; }
 
-    public ReactiveCommand<Unit, Unit> UnpairCommand { get; }
+    public ReactiveCommand<Unit, Unit> UnregisterCommand { get; }
 
-    private static string RoleName(PairingRole role) => role == PairingRole.High ? "high" : "low";
+    private static string RoleName(RegistrationRole role) => role == RegistrationRole.High ? "high" : "low";
 
-    private Task RunEcho() => RunToasting(
+    private Task RunGetTemperature() => RunToasting(
+        async ad => Temperature(await _commandService.GetTemperature(ad, Role)));
+
+    private Task RunGetAdvertisingInterval() => RunToasting(
         async ad =>
         {
-            var echoed = await _commandService.Echo(ad, Role, Encoding.UTF8.GetBytes(EchoInput));
-            return Encoding.UTF8.GetString(echoed);
+            var interval = await _commandService.GetAdvertisingInterval(ad, Role);
+            IntervalInput = interval.ToString(CultureInfo.InvariantCulture);
+            return $"Advertising interval {interval} ms";
         });
 
-    // The LED card carries no text: the indicator itself shows the outcome.
-    private Task RunGetLed() => Run(
-        async ad =>
-        {
-            LedOn = await _commandService.GetLed(ad, Role);
-            return string.Empty;
-        },
-        _ => { });
-
-    private Task RunSetLed(bool on) => Run(
-        async ad =>
-        {
-            LedOn = await _commandService.SetLed(ad, Role, on);
-            return string.Empty;
-        },
-        _ => { });
-
-    private Task RunGetSerialNumber() => RunToasting(
-        async ad =>
-        {
-            var name = await _commandService.GetSerialNumber(ad, Role);
-            await _noiseCredentialService.RememberDeviceName(ad.Id, BlueConnectConstants.DisplayName(name));
-            return $"Serial number {name}";
-        });
-
-    private Task RunSetSerialNumber()
+    private Task RunSetAdvertisingInterval()
     {
-        if (!ushort.TryParse(SerialInput.Trim(), out var serialNumber) || serialNumber == 0)
+        // The device holds the limits and refuses a value outside them. Only
+        // text that is not a whole number is refused here, because it cannot
+        // be sent.
+        if (!uint.TryParse(IntervalInput.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var intervalMs))
         {
-            _toasts.Error("Serial number must be a whole number from 1 to 65535.");
+            _toasts.Error("The advertising interval must be a whole number of milliseconds.");
             return Task.CompletedTask;
         }
 
         return RunToasting(
             async ad =>
             {
-                var name = await _commandService.SetSerialNumber(ad, Role, serialNumber);
-                await _noiseCredentialService.RememberDeviceName(ad.Id, BlueConnectConstants.DisplayName(name));
-                // The write stuck; offer a fresh value for the next one.
-                SerialInput = RandomSerial();
-                return $"Serial number is now {name}";
+                var interval = await _commandService.SetAdvertisingInterval(ad, Role, intervalMs);
+                IntervalInput = interval.ToString(CultureInfo.InvariantCulture);
+                return $"Advertising interval is now {interval} ms";
             });
     }
+
+    /// <summary>The text shown for a temperature: two decimal places, which the sensor's step of 0.25 °C needs.</summary>
+    public static string Temperature(double celsius) => string.Create(CultureInfo.InvariantCulture, $"Temperature {celsius:F2} °C");
 
     /// <summary>Run a command whose response is shown as a toast.</summary>
     private Task RunToasting(Func<IAdvertisement, Task<string>> command) => Run(
@@ -267,53 +243,51 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
             }
         });
 
-    private static string RandomSerial() => Random.Shared.Next(1, ushort.MaxValue + 1).ToString();
-
-    private Task RunPair() => Run(
+    private Task RunRegister() => Run(
         async ad =>
         {
             IDisposable? countdown = null;
             try
             {
                 // The scanner lists the device under a new id once it is
-                // paired, and the selection moves to that id.
-                var id = await _noiseCredentialService.Pair(ad, Role, () => countdown = StartPairPrompt());
+                // registered, and the selection moves to that id.
+                var id = await _noiseCredentialService.Register(ad, Role, () => countdown = StartRegisterPrompt());
                 _selectedDevice.Select(id, ad.LocalName);
                 // Success needs no extra line: the status above now says it.
                 return string.Empty;
             }
-            catch (StonyGrey.BlueConnect.Verdigris.VerdigrisException ex)
-                when (ex.Status == StonyGrey.BlueConnect.Verdigris.Protocol.Status.Unauthenticated)
+            catch (StonyGrey.BlueConnect.Link.CommandException ex)
+                when (ex.Status == StonyGrey.BlueConnect.Link.Protocol.Status.Unauthenticated)
             {
                 // The device says why in its own words: the button was not
                 // pressed in time, or the other tier's button was pressed.
                 var reason = string.IsNullOrEmpty(ex.Detail)
-                    ? "Pairing was not confirmed on the device"
+                    ? "Registration was not confirmed on the device"
                     : char.ToUpperInvariant(ex.Detail[0]) + ex.Detail[1..].TrimEnd('.');
-                return $"{reason}. Select Pair to try again, and press {ConfirmButton} on the device.";
+                return $"{reason}. Select Register to try again, and press {ConfirmButton} on the device.";
             }
             finally
             {
                 countdown?.Dispose();
-                PairPrompt = string.Empty;
+                RegisterPrompt = string.Empty;
             }
         },
-        r => PairResult = r);
+        r => RegisterResult = r);
 
     /// <summary>
     /// Shows the prompt to press the button, counting down the time the
     /// device waits for it.
     /// </summary>
-    private IDisposable StartPairPrompt()
+    private IDisposable StartRegisterPrompt()
     {
-        var until = DateTimeOffset.Now + TimeSpan.FromSeconds(PairWindowSeconds);
+        var until = DateTimeOffset.Now + TimeSpan.FromSeconds(RegistrationWindowSeconds);
         return Observable
             .Interval(TimeSpan.FromMilliseconds(500))
             .StartWith(0L)
             .Subscribe(_ =>
             {
                 var left = Math.Max(0, (int)Math.Ceiling((until - DateTimeOffset.Now).TotalSeconds));
-                PairPrompt = $"Press {ConfirmButton} on the device now ({left} s)";
+                RegisterPrompt = $"Press {ConfirmButton} on the device now ({left} s)";
             });
     }
 
@@ -348,7 +322,7 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
     {
         if (NoiseEnrollmentPayload.TryParse(text, out var enrollment))
         {
-            if (Role != PairingRole.Low)
+            if (Role != RegistrationRole.Low)
             {
                 _toasts.Warning("An enrollment QR enrolls the low tier — scan it on the low card.");
                 return false;
@@ -365,7 +339,7 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
             return false;
         }
 
-        var tier = Role == PairingRole.High ? Tier.High : Tier.Low;
+        var tier = Role == RegistrationRole.High ? Tier.High : Tier.Low;
         if (payload!.Tier != tier)
         {
             var name = payload.Tier == Tier.High ? "high" : "low";
@@ -396,16 +370,22 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
         }
     }
 
-    private Task RunUnpair() => RunCore(
+    private Task RunUnregister() => RunCore(
         async () =>
         {
             // The service finds the device itself, and clears the local
-            // pairing even when the device is not there to be told.
-            await _noiseCredentialService.Unpair(_selectedDevice.State.Id ?? string.Empty, Role);
+            // registration even when the device is not there to be told.
+            // Unregister is complete once the app's side is cleared, so a device
+            // that was not reached gets a warning and not an error.
+            if (!await _noiseCredentialService.Unregister(_selectedDevice.State.Id ?? string.Empty, Role))
+            {
+                _toasts.Warning("Unregistered. Device not reached.");
+            }
+
             // Success needs no extra line: the status above now says it.
             return string.Empty;
         },
-        r => PairResult = r);
+        r => RegisterResult = r);
 
     private Task Run(Func<IAdvertisement, Task<string>> command, Action<string> setResult)
         => RunCore(async () => await command(await _selectedDevice.Find()), setResult);
@@ -420,7 +400,7 @@ public abstract class PrivilegedCommandsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            _logger.Here().LogWarning(ex, "Verdigris command failed ({Role}).", Role);
+            _logger.Here().LogWarning(ex, "Command failed ({Role}).", Role);
             setResult(string.Empty);
             _toasts.Error(ex.Message);
         }
@@ -441,7 +421,7 @@ public sealed class LowPrivilegeCommandsViewModel : PrivilegedCommandsViewModel
         IToasts toasts,
         IQrScanService qrScanService,
         ILogger<LowPrivilegeCommandsViewModel> logger)
-        : base(PairingRole.Low, commandService, diagnosticsService, noiseCredentialService, selectedDevice, toasts, qrScanService, logger)
+        : base(RegistrationRole.Low, commandService, diagnosticsService, noiseCredentialService, selectedDevice, toasts, qrScanService, logger)
     {
     }
 }
@@ -456,7 +436,7 @@ public sealed class HighPrivilegeCommandsViewModel : PrivilegedCommandsViewModel
         IToasts toasts,
         IQrScanService qrScanService,
         ILogger<HighPrivilegeCommandsViewModel> logger)
-        : base(PairingRole.High, commandService, diagnosticsService, noiseCredentialService, selectedDevice, toasts, qrScanService, logger)
+        : base(RegistrationRole.High, commandService, diagnosticsService, noiseCredentialService, selectedDevice, toasts, qrScanService, logger)
     {
     }
 }

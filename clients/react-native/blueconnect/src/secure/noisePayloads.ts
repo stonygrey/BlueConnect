@@ -4,7 +4,7 @@
 import { LinkSecurityError } from '../abstractions/errors';
 import { base64UrlDecode, base64UrlEncode } from '../core/base64';
 import { concatBytes, isZero } from '../core/bytes';
-import type { PrivilegeLevel } from '../verdigris/privilege';
+import type { PrivilegeLevel } from '../link/privilege';
 import { LinkProtocol } from './linkProtocol';
 
 /**

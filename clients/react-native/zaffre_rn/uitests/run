@@ -7,7 +7,7 @@
 # Apple team from ../signing.local.json (the same file app.config.ts reads),
 # and runs xcodebuild test on the device. The app must already be installed
 # (`npx expo run:ios --device <udid>`), the board must be advertising, and
-# `lib/device confirm` must be looping on the host for the pairing steps.
+# `lib/device confirm` must be looping on the host for the registration steps.
 #
 #   uitests/run <device udid>
 set -euo pipefail

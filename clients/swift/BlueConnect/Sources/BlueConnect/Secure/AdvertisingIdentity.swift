@@ -4,8 +4,8 @@
 import CryptoKit
 import Foundation
 
-/// What a scanner needs to recognize one paired device: the token key for one
-/// privilege slot, and the id to list the device under. A client paired in both
+/// What a scanner needs to recognize one registered device: the token key for one
+/// privilege slot, and the id to list the device under. A client registered in both
 /// slots gives the scanner two keys with the same id.
 public struct IdentityKey: Sendable, Equatable {
     /// The id the scanner gives the device at every address.
@@ -42,7 +42,7 @@ public struct IdentityKey: Sendable, Equatable {
     }
 }
 
-/// Recognizes a paired device from its advertisement. The device's address
+/// Recognizes a registered device from its advertisement. The device's address
 /// changes and no bond exists to resolve it. The manufacturer data carries one
 /// token per privilege slot: a nonce and a truncated HMAC of it, redrawn with
 /// every address.
@@ -55,7 +55,7 @@ public struct IdentityKey: Sendable, Equatable {
 public enum AdvertisingIdentity {
     private static let info = Data("BlueConnectAdv/1".utf8)
 
-    /// Derives the token key for one pairing. Returns nil when the peer key
+    /// Derives the token key for one registration. Returns nil when the peer key
     /// is not a usable X25519 public key (e.g. a low-order point), which the
     /// device refuses in the same way.
     public static func deriveKey(identity: LinkIdentity, peerPublicKey: Data) -> Data? {

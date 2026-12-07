@@ -24,3 +24,12 @@ plugins {
 }
 
 include(":app")
+
+// The blueconnect_native plugin runs the Kotlin client's BLE backend. The
+// module has no published version, so the plugin names it by coordinate and
+// this build takes it from clients/kotlin.
+includeBuild("../../../kotlin") {
+    dependencySubstitution {
+        substitute(module("com.stonygrey.blueconnect:blueconnect-android")).using(project(":blueconnect-android"))
+    }
+}

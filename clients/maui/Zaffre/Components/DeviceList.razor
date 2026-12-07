@@ -1,0 +1,97 @@
+﻿@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@inherits ReactiveComponentBase<ScanViewModel>
+@inject NavigationManager Navigation
+
+@* The devices that are advertising. A tap on a row's body selects the
+   device and opens its page. The chevron button at the end of a row expands
+   the row to show the device's advertisement, and any number of rows can be
+   expanded. The device list page shows this list, and so does the left
+   column of a wide window. *@
+
+<MudStack Spacing="@(Compact ? 2 : 4)">
+    @if (ViewModel!.Devices.Count == 0)
+    {
+        <MudStack AlignItems="AlignItems.Center" Spacing="3" Class="mt-8">
+            <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+            <MudText Typo="Typo.body2">Scanning for @ProductConstants.DeviceName devices&hellip;</MudText>
+        </MudStack>
+    }
+    else
+    {
+        @foreach (var device in ViewModel!.Devices)
+        {
+            <MudPaper Elevation="1" Class="@RowClass(device)" @key="device.Id">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    @* The marker gives the device's line in the signal
+                       strength graph a colour, and shows that colour. *@
+                    <button type="button" class="vg-rssi-marker"
+                            aria-pressed="@(ViewModel!.Colours.SlotOf(device.Id) is not null ? "true" : "false")"
+                            aria-label="@($"Colour the line of {device.Title}")"
+                            @onclick="() => ViewModel!.ToggleColour(device)">
+                        <span style="@MarkerStyle(device)"></span>
+                    </button>
+                    @* The row body selects the device and opens its page. It
+                       does not expand the row; the chevron button does. *@
+                    <button type="button" class="vg-row-body" @onclick="() => Select(device)">
+                        <MudText Typo="Typo.subtitle1">@device.Title</MudText>
+                        @* A registered device has its own id, and is shown with
+                           the address it was last seen at. A row whose title
+                           does not have the kit's name shows it here. An
+                           arrow means the device advertises a token that
+                           proves it has this app's key pinned in that slot. *@
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap">
+                            <MudText Typo="Typo.caption">
+                                @(device.Kit.Length > 0 && device.Title == device.Name ? $"{device.Kit}, " : "")@(device.Advertisement.PlatformId != device.Id ? $"{device.Id} at {device.Advertisement.PlatformId}" : device.Id)
+                            </MudText>
+                            @if (device.RegisteredHigh)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Color="Color.Success"
+                                         title="registered: high" aria-label="registered: high" />
+                            }
+                            @if (device.RegisteredLow)
+                            {
+                                <MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Color="Color.Success"
+                                         title="registered: low" aria-label="registered: low" />
+                            }
+                            @if (!device.Advertisement.IsConnectable)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Warning">not connectable</MudChip>
+                            }
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info">@($"{device.Advertisement.Rssi.ValueDbm} dBm")</MudChip>
+                        </MudStack>
+                    </button>
+                    @if (ViewModel!.IsSelected(device))
+                    {
+                        <MudIcon Icon="@Icons.Material.Filled.Check" aria-label="selected" title="selected" />
+                    }
+                    <AdvertisementToggle DeviceId="@device.Id" />
+                </MudStack>
+                <AdvertisementSummary DeviceId="@device.Id" />
+            </MudPaper>
+        }
+    }
+</MudStack>
+
+@code {
+    /// <summary>True in the left column of a wide window, where the rows are closer together.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    private string RowClass(DeviceRow device)
+        => ViewModel!.IsSelected(device)
+            ? "pa-3 border-2 border-solid mud-border-primary"
+            : "pa-3";
+
+    // A coloured marker is filled with its line's colour. A grey line's marker is the outline that the style sheet gives it.
+    private string? MarkerStyle(DeviceRow device)
+        => ViewModel!.Colours.SlotOf(device.Id) is { } slot
+            ? $"background-color: var(--vg-series-{slot + 1}); border-color: var(--vg-series-{slot + 1});"
+            : null;
+
+    private void Select(DeviceRow device)
+    {
+        ViewModel!.Select(device);
+
+        Navigation.NavigateTo("/device");
+    }
+}

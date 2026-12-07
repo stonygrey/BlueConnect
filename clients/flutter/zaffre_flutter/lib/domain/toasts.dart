@@ -25,5 +25,6 @@ final class Toasts {
   void error(String text) => _controller.add(Toast(ToastSeverity.error, text));
 }
 
-/// The toast text for [error].
-String describe(Object error) => error.toString();
+/// The toast text for [error]. A [StateError] gives its message, because its
+/// `toString` puts "Bad state: " in front of it.
+String describe(Object error) => error is StateError ? error.message : error.toString();

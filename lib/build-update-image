@@ -10,9 +10,10 @@
 # subject to that check, so one update image can be sent again after each
 # flash.
 #
-# The build has its own directory, firmware/noise/build-update. A version
-# passed to the build is kept in that directory's CMake cache, and in
-# firmware/noise/build it would carry over to the next lib/build-firmware.
+# The build has its own directory for each board, named after the first part
+# of BOARD: firmware/noise/build-update-nrf54l15dk, and so on. A version passed
+# to the build is kept in that directory's CMake cache, and in the directory
+# lib/build-firmware uses it would carry over to the next lib/build-firmware.
 #
 # Usage: lib/build-update-image <major.minor.revision> [--pristine]
 #   --pristine   full rebuild (required after Kconfig/prj.conf changes)
@@ -58,17 +59,24 @@ fi
 
 APP="noise"
 APP_DIR="$(pwd)/firmware/$APP"
-BUILD_DIR="$APP_DIR/build-update"
+BUILD_DIR="$APP_DIR/build-update-${BOARD%%/*}"
 WORKSPACE="$NCS_ROOT/$NCS_VERSION"
 SIGNING_KEY="$(pwd)/lib/firmware-signing.key"
+IMGTOOL="$WORKSPACE/bootloader/mcuboot/scripts/imgtool.py"
 
+# The same key creation as in lib/build-firmware. MCUboot verifies this image
+# against the public key that the device already has, so an image signed with
+# a key created here installs only on a device flashed after it.
 if [[ ! -f "$SIGNING_KEY" ]]; then
-  echo "No $SIGNING_KEY. lib/build-firmware creates it." >&2
-  exit 1
+  nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- \
+    python3 "$IMGTOOL" keygen -t ed25519 -k "$SIGNING_KEY"
+  chmod 600 "$SIGNING_KEY"
+  echo "No firmware signing key existed, so one was created: $SIGNING_KEY. The file is a credential."
 fi
 
-# The build directory holds one board's build. A build for another board
-# starts from an empty directory.
+# The directory name has only the first part of BOARD. A build for another
+# target of the same board (another SoC or core) starts from an empty
+# directory.
 if [[ -f "$BUILD_DIR/CMakeCache.txt" ]] && ! grep -q "^BOARD:STRING=$BOARD\$" "$BUILD_DIR/CMakeCache.txt"; then
   PRISTINE="--pristine"
 fi
@@ -78,8 +86,10 @@ nrfutil sdk-manager toolchain launch --ncs-version "$NCS_VERSION" -- bash -c \
      -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE='\"$SIGNING_KEY\"' \
      -D${APP}_CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION='\"$VERSION+0\"'"
 
-# The file name gives the board and the version, so that images for both kits
-# can be kept side by side on a phone.
-IMAGE="$BUILD_DIR/verdigris-${BOARD%%/*}-$VERSION.signed.bin"
+# The file name gives the product, the board, and the version, so that images
+# for several kits can be kept side by side on a phone. lib/generate writes
+# IMAGE_PREFIX from deviceName in lib/product.json.
+IMAGE_PREFIX="verdigris"
+IMAGE="$BUILD_DIR/$IMAGE_PREFIX-${BOARD%%/*}-$VERSION.signed.bin"
 cp "$BUILD_DIR/$APP/zephyr/zephyr.signed.bin" "$IMAGE"
 echo "update image: $IMAGE"

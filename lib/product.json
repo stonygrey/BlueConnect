@@ -1,0 +1,15 @@
+{
+  "deviceName": "Verdigris",
+  "manufacturerCompanyId": "0xFFFF",
+  "gatt": {
+    "base": "465F-4625-94D8-37EC5C99BFB3",
+    "service": "2B200001",
+    "rx": "2B200002",
+    "tx": "2B200003"
+  },
+  "models": {
+    "1": "nRF52840",
+    "2": "nRF54L15",
+    "3": "nRF7002"
+  }
+}

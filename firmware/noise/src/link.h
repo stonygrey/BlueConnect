@@ -13,7 +13,7 @@
 void link_init(void);
 
 bool link_session_active(void);
-bool link_is_paired(void);
+bool link_is_registered(void);
 const uint8_t *link_remote_key(void);
 
 bool link_has_identity(void);
@@ -22,13 +22,13 @@ bool link_has_pin(enum link_privilege privilege);
 const uint8_t *link_pin(enum link_privilege privilege);
 
 /* Clears made with the kit in hand (USB shell or button hold). The lock is
- * cleared first so that the slot clear succeeds. link_unpair clears both tiers.
+ * cleared first so that the slot clear succeeds. link_unregister clears both tiers.
  */
-void link_unpair(void);
+void link_unregister(void);
 void link_clear_slot(enum link_privilege privilege);
 
 /* USB provisioning: pins a client key into a slot and locks it. A locked slot
- * is not replaced by a ceremony or cleared by Unpair. `vg clear` and the button
+ * is not replaced by a ceremony or cleared by Unregister. `bc clear` and the button
  * hold clear the pin and the lock.
  */
 bool link_set_pin(enum link_privilege privilege, const uint8_t key[32]);
@@ -44,7 +44,7 @@ enum link_provenance {
 };
 enum link_provenance link_slot_provenance(enum link_privilege privilege);
 
-/* Replaces the device identity (vg/sk). Refuses when one exists unless `force`,
+/* Replaces the device identity (bc/sk). Refuses when one exists unless `force`,
  * because every phone that pinned the old key then fails its pin check.
  */
 bool link_keygen(bool force);
@@ -59,15 +59,15 @@ bool link_set_ca_root(const uint8_t root[32]);
 void link_clear_ca_root(void);
 bool link_session_endorsed(void);
 
-/* Pairing UI / shell: which window is armed (NONE if idle), and the
+/* Registration UI / shell: which window is armed (NONE if idle), and the
  * confirmation that was pressed (LOW or HIGH). USB confirm passes the
  * armed privilege so it always matches.
  */
 enum link_privilege link_armed(void);
 void link_confirm(enum link_privilege pressed);
 
-/* A pairing button was pressed with no Pair request waiting. The press confirms
- * the next Pair request for that privilege if it arrives while pairing mode
+/* A registration button was pressed with no Register request waiting. The press confirms
+ * the next Register request for that privilege if it arrives while registration mode
  * lasts.
  */
 void link_confirm_early(enum link_privilege pressed);

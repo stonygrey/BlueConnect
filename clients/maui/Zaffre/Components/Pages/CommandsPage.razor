@@ -1,0 +1,37 @@
+@* Copyright © 2026 Stony Grey LLC. SPDX-License-Identifier: MIT *@
+
+@page "/commands"
+@inherits ReactiveComponentBase<DeviceViewModel>
+
+@* The device's own commands, run under the tier chosen at the top. The device
+   decides what each tier may do. *@
+
+<PageBar Title="Commands" Subtitle="@ViewModel!.Name" HasBack="true" />
+
+<MudStack Spacing="4">
+    <MudToggleGroup T="RegistrationRole" @bind-Value="_role" Color="Color.Primary" SelectionMode="SelectionMode.SingleSelection">
+        <MudToggleItem id="tier-high" Value="RegistrationRole.High" Text="High privilege" />
+        <MudToggleItem id="tier-low" Value="RegistrationRole.Low" Text="Low privilege" />
+    </MudToggleGroup>
+
+    @if (_role == RegistrationRole.High)
+    {
+        <CommandCards TViewModel="HighPrivilegeCommandsViewModel" />
+    }
+    else
+    {
+        <CommandCards TViewModel="LowPrivilegeCommandsViewModel" />
+    }
+</MudStack>
+
+@code {
+    private RegistrationRole _role;
+
+    // The page opens on the high tier, unless the app is registered with the
+    // device in the low tier only.
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _role = ViewModel!.IsRegisteredLow && !ViewModel!.IsRegisteredHigh ? RegistrationRole.Low : RegistrationRole.High;
+    }
+}

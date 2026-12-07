@@ -3,11 +3,19 @@
 
 package com.stonygrey.blueconnect.core
 
+import java.time.Instant
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+
 /**
- * The device I/O log lines, in the exact format `lib/smalt` parses. This
+ * The device I/O log lines, in the exact format `zaffre trace` parses. This
  * module has no Logcat, so the app installs a [Sink] that forwards to
  * `android.util.Log`; the default sink drops everything, which is what the
  * JVM tests need.
+ *
+ * [lines] emits each `_BLE_IO` line as it is logged, with its time, and none
+ * of the other lines that go to the sink.
  */
 object IoLog {
     const val PREFIX = "_BLE_IO"
@@ -26,6 +34,30 @@ object IoLog {
         override fun debug(tag: String, line: String) {}
     }
 
+    /** One `_BLE_IO` line, from the prefix to the end of the hex, and the time at which it was logged. */
+    data class Line(val time: Instant, val text: String)
+
+    private val emitted = MutableSharedFlow<Line>(extraBufferCapacity = Int.MAX_VALUE)
+
+    /**
+     * Every `_BLE_IO` line that is logged while a collector is subscribed, by
+     * any link in the process, in the order in which the lines were logged.
+     * The flow has no replay, and its buffer has no limit, so a line is
+     * dropped only when there is no collector.
+     */
+    val lines: SharedFlow<Line> = emitted.asSharedFlow()
+
+    /**
+     * Writes one `_BLE_IO` line to the sink and emits it to [lines]. The time
+     * is taken with the lock held, because a read and a write are logged on
+     * different threads, and the lines are then emitted in the order of
+     * their times.
+     */
+    internal fun io(line: String) {
+        sink.info(TAG, line)
+        synchronized(emitted) { emitted.tryEmit(Line(Instant.now(), line)) }
+    }
+
     fun info(line: String) = sink.info(TAG, line)
 
     fun warn(line: String) = sink.warn(TAG, line)
@@ -37,6 +69,14 @@ object IoLog {
 
     fun segment(direction: String, seq: Int, flags: Int, bytes: ByteArray): String =
         "$PREFIX segment $direction seq=$seq flags=${formatFlags(flags)} len=${bytes.size} hex=${hex(bytes)}"
+
+    /**
+     * A request or a response as it is before sealing or after opening: the
+     * encoded `Link.Request` or `Link.Response`, with any fields of the
+     * application behind it. `SecureLink` logs this line only when
+     * `BlueConnectOptions.logPlaintext` is set.
+     */
+    fun plain(direction: String, bytes: ByteArray): String = "$PREFIX plain $direction len=${bytes.size} hex=${hex(bytes)}"
 
     fun formatFlags(flags: Int): String {
         val parts = ArrayList<String>(3)

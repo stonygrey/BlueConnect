@@ -1,6 +1,7 @@
 // Copyright © 2026 Stony Grey LLC.
 // SPDX-License-Identifier: MIT
 
+import { parseAdvertisedState } from '../abstractions/advertisement';
 import type { ScanEventType } from '../abstractions/bleScanner';
 import { BlueConnectConstants } from '../abstractions/blueConnectOptions';
 import { AdvertisementRegistry } from '../core/advertisementRegistry';
@@ -41,7 +42,9 @@ describe('AdvertisementRegistry identity', () => {
   // manufacturer data when tokens are given. Returns the id the packet was
   // filed under.
   const receive = (platformId: string, identityTokens: Uint8Array | null) => {
-    const state = identityTokens ? { isSecured: true, identityTokens } : null;
+    const state = identityTokens
+      ? { ...parseAdvertisedState(Uint8Array.of(0x03, BlueConnectConstants.advertisementFormatVersion))!, identityTokens }
+      : null;
     const id = registry.identify(platformId, state);
     registry.observe({ id, platformId, localName: 'fake', isConnectable: true, state, dbm: -50 });
     return id;
@@ -112,6 +115,47 @@ describe('AdvertisementRegistry identity', () => {
     expect(registry.current(id)?.platformId).toBe(secondAddress);
   });
 
+  // A listener that waits at the first address gets the advertisement from
+  // the second address, and not one from the first address or from another
+  // device.
+  test('onHeardAtAnotherAddress reports the advertisement from the new address', () => {
+    registry.identityKeys = [{ deviceId, slot: high, key: highKey }];
+    receive(firstAddress, tokens({ high: highKey }, 1));
+    const heard: string[] = [];
+    registry.onHeardAtAnotherAddress(deviceId, firstAddress, (advertisement) => heard.push(advertisement.platformId));
+
+    receive(firstAddress, tokens({ high: highKey }, 2));
+    receive('AA:AA:AA:AA:AA:03', tokens({ high: lowKey }, 3));
+    expect(heard).toEqual([]);
+    receive(secondAddress, tokens({ high: highKey }, 4));
+    receive(firstAddress, tokens({ high: highKey }, 5));
+
+    expect(heard).toEqual([secondAddress]);
+  });
+
+  test('onHeardAtAnotherAddress reads the cache first', () => {
+    registry.identityKeys = [{ deviceId, slot: high, key: highKey }];
+    receive(firstAddress, tokens({ high: highKey }, 1));
+    receive(secondAddress, tokens({ high: highKey }, 2));
+    const heard: string[] = [];
+
+    registry.onHeardAtAnotherAddress(deviceId, firstAddress, (advertisement) => heard.push(advertisement.platformId));
+
+    expect(heard).toEqual([secondAddress]);
+  });
+
+  test('a withdrawn onHeardAtAnotherAddress listener is not called', () => {
+    registry.identityKeys = [{ deviceId, slot: high, key: highKey }];
+    receive(firstAddress, tokens({ high: highKey }, 1));
+    const heard: string[] = [];
+    const stop = registry.onHeardAtAnotherAddress(deviceId, firstAddress, (advertisement) => heard.push(advertisement.platformId));
+
+    stop();
+    receive(secondAddress, tokens({ high: highKey }, 2));
+
+    expect(heard).toEqual([]);
+  });
+
   test('a device is recognized by either slot, and only in the slot its key was given for', () => {
     registry.identityKeys = [
       { deviceId, slot: low, key: lowKey },
@@ -123,7 +167,7 @@ describe('AdvertisementRegistry identity', () => {
     expect(receive('AA:AA:AA:AA:AA:03', tokens({ low: highKey, high: lowKey }, 1))).toBe('AA:AA:AA:AA:AA:03');
   });
 
-  test('two paired devices keep their own ids', () => {
+  test('two registered devices keep their own ids', () => {
     registry.identityKeys = [
       { deviceId: 'FIRST', slot: high, key: highKey },
       { deviceId: 'SECOND', slot: high, key: lowKey },

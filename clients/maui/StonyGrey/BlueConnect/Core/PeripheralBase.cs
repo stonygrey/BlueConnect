@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Diagnostics;
+using System.Reactive.Linq;
 using System.Reactive.Subjects;
 
 using Microsoft.Extensions.Logging;
@@ -149,7 +150,7 @@ public abstract class PeripheralBase : IPeripheral
 
         try
         {
-            await ConnectCore(timeout.Token).ConfigureAwait(false);
+            await ConnectWhereHeard(timeout.Token).ConfigureAwait(false);
 
             _isConnected = true;
             Touch();
@@ -164,6 +165,47 @@ public abstract class PeripheralBase : IPeripheral
         {
             AbortConnect();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs <see cref="ConnectCore"/>, which connects to the address in the
+    /// device's latest advertisement.
+    ///
+    /// A connection to an address the device has left is never made, and the
+    /// attempt would run until its timeout. When the scanner hears the device
+    /// at another address while <see cref="ConnectCore"/> runs, that call is
+    /// cancelled and aborted, and a new one connects to the new address.
+    /// </summary>
+    private async Task ConnectWhereHeard(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var platformId = Advertisement.PlatformId;
+            var moved = new TaskCompletionSource<IAdvertisement>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            // The stream fails when the scanner has been disposed. The
+            // connect then runs without it.
+            using var heard = _scanner
+                .HeardAtAnotherAddress(_initial.Id, platformId)
+                .Subscribe(advertisement => moved.TrySetResult(advertisement), _ => { });
+
+            var connect = ConnectCore(attempt.Token);
+            await Task.WhenAny(connect, moved.Task).ConfigureAwait(false);
+            if (connect.IsCompleted)
+            {
+                await connect.ConfigureAwait(false);
+                return;
+            }
+
+            var advertisement = await moved.Task.ConfigureAwait(false);
+            Logger.Here().LogInformation(
+                "'{Device}' changed address from {Old} to {New} during the connect. Connecting to the new address.",
+                advertisement.LocalName, platformId, advertisement.PlatformId);
+            await attempt.CancelAsync().ConfigureAwait(false);
+            await connect.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await AbortConnectAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

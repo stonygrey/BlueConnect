@@ -7,7 +7,7 @@ import { ClientEndorsement } from '../secure/clientEndorsement';
 import { FrameType } from '../secure/frameType';
 import { LinkIdentity, LinkSecurity } from '../secure/linkProtocol';
 import { SecureLink } from '../secure/secureLink';
-import { VerdigrisPeripheral } from '../verdigris/verdigrisPeripheral';
+import { SecurePeripheral } from '../link/securePeripheral';
 import { NoiseProtocol } from './fakeTorann';
 import { LoopbackPipe } from './pipes';
 
@@ -24,7 +24,7 @@ function endorsement(publicKey: Uint8Array): Uint8Array {
 /** Runs the responder half of one handshake and returns what the initiator sent after message 1. */
 async function handshake(security: LinkSecurity): Promise<{ lengths: number[]; payload3: Uint8Array | null }> {
   const [a, b] = LoopbackPipe.pair(20);
-  const segments = new SegmentLink(b, VerdigrisPeripheral.maxFrame);
+  const segments = new SegmentLink(b, SecurePeripheral.maxFrame);
   const pinned = security.pinnedPeerKey !== null;
   const xx = NoiseProtocol.parse('Noise_XX_25519_AESGCM_SHA256');
   const responder = NoiseProtocol.parse(pinned ? 'Noise_IK_25519_AESGCM_SHA256' : 'Noise_XX_25519_AESGCM_SHA256').createHandshake({
@@ -46,7 +46,7 @@ async function handshake(security: LinkSecurity): Promise<{ lengths: number[]; p
       payload3 = responder.readMessage(message3).payload;
     }
   })();
-  const link = new SecureLink(a, VerdigrisPeripheral.maxFrame, security);
+  const link = new SecureLink(a, SecurePeripheral.maxFrame, security);
   await link.establish();
   await run;
   await link.close();

@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- What the app shares with a command-line tool: the services that register
+       with a device, run its commands, update its firmware, and run MCUmgr
+       commands, the application commands of proto/application.proto, and the
+       list of MCUmgr commands. It has no user interface,
+       and it does not depend on MAUI. A program that uses it supplies an
+       IScanner, an IDeviceRegistrationStore, and a DataFolder. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Zaffre</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Configurations>Debug;Release</Configurations>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StonyGrey\Shared\StonyGrey.Shared.csproj" />
+    <ProjectReference Include="..\StonyGrey\BlueConnect\Abstractions\BlueConnect.Abstractions.csproj" />
+    <ProjectReference Include="..\StonyGrey\BlueConnect\Core\BlueConnect.Core.csproj" />
+    <ProjectReference Include="..\StonyGrey\BlueConnect\Link\BlueConnect.Link.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.33.1" />
+    <PackageReference Include="Grpc.Tools" Version="2.76.0" PrivateAssets="all" />
+    <PackageReference Include="StonyGrey.McuMgr" Version="0.1.0" />
+    <!-- Reads the CBOR body of an MCUmgr frame for the trace. StonyGrey.McuMgr depends on this version. -->
+    <PackageReference Include="System.Formats.Cbor" Version="11.0.0" />
+    <PackageReference Include="System.Reactive" Version="7.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The application commands. The firmware's nanopb generator reads the same file. -->
+    <Protobuf Include="..\..\..\proto\application.proto" GrpcServices="None" Link="Protocol\application.proto" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="StonyGrey.Logging" />
+  </ItemGroup>
+
+</Project>

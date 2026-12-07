@@ -193,7 +193,7 @@ internal static class SelfTest
             Check(true, "plaintext frame rejected");
         }
 
-        // An unpinned client (pre-pairing, ceremony state) still runs XX and
+        // An unpinned client (pre-registration, ceremony state) still runs XX and
         // learns the device key in-band.
         var (clientPipe6, devicePipe6) = InMemoryPeripheral.CreatePair();
         using var clientLink6 = new SecureLink(clientPipe6, 4096, new LinkSecurity(client, null), initiator: true, NullLogger.Instance);

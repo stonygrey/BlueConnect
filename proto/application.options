@@ -1,0 +1,6 @@
+# Copyright © 2026 Stony Grey LLC.
+# SPDX-License-Identifier: MIT
+# nanopb bounds: every variable-size field of application.proto is capped
+# here so the firmware decodes into static buffers with no heap. Keep each
+# bound within SecurePeripheral.MaxFrame. The commands in application.proto
+# have no variable-size field.
